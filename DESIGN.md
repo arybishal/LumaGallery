@@ -493,15 +493,31 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   one-time ML Kit model download; photos never leave the phone.
 
 
-## Pro Mode (v0.3.0, Phase 1 — Bishal approved 26 Dec 2026)
+## Pro Mode (v0.3.0 Phase 1 grade; v0.4.0 Phase 2 RAW + Phase 3 — Bishal approved 26 Dec 2026)
 - Placement: editor top **Simple | Pro** pill toggle (grey chip bg,
   selected EditorYellow + black text). Simple = existing 6-tab reference
   editor unchanged. Pro swaps bottom tabs to **Develop | Grade | Effects |
-  Presets** (4 tabs, roomy, yellow selected pill). More → Creativity →
+  Presets | Mask** (5 tabs, roomy, yellow selected pill). More → Creativity →
   Pro Mode opens a photo-picker grid into Pro (RAW badge on RAW files).
-- RAW/DNG opens straight in Pro with a visible honest note: grading the
-  rendered preview only, true RAW develop is Phase 2 (LibRaw). Undecodable
-  RAW shows a clear message, never a fake editor.
+- RAW (DNG/CR2/CR3/NEF/ARW/RAF/ORF/RW2/PEF/SRW) opens straight in Pro
+  Develop, decoded by LibRaw (CDDL-1.0 election, NOTICE + Settings >
+  About; native/lumaraw_jni.cpp + build script in repo, .so arm64).
+  True WB Temp Kelvin/Tint + presets, exposure EV + highlight recovery
+  in decode, demosaic Fast/Quality chips; banner shows camera/EXIF
+  summary or honest embedded-preview fallback note. Undecodable RAW
+  shows a clear message, never a fake editor. RAW badge (yellow) on
+  grid thumbnails, picker and Details. Preview half-size + cached,
+  export full decode (6000px cap) tiled grading.
+- Phase 3: Mask tab brush (paint/erase/invert/feather/brush size,
+  Mask Exposure/Clarity/Saturation, yellow tint overlay while painting);
+  History in editor ⋮ menu (numbered steps, tap to jump, Current marked);
+  XMP sidecar export/import + Sync to photos / Sync to RAW-files in
+  Presets tab. In-app RAW capture deferred honestly (Camera2 RAW_SENSOR
+  varies by phone) — not faked.
+- Polish (Bishal screenshot 26 Dec): Pro sliders EditorYellow track
+  (LumaSlider trackColor), value column 60dp one-line (+0.0EV), panel
+  bottom clearance 30dp so last row clears tab bar, preview padding Xs
+  for larger photo.
 - Pro panels: flat editor background (no glass panel inside editor),
   dropdown groups (White Balance/Tone/Presence/Detail/Lens; Curves/HSL/
   Wheels/Split; LUT/B&W/Film), grey chips, yellow selected, minimalist
@@ -518,6 +534,9 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   vignette/grain; preview downscaled+debounced, export tiled strips.
 
 ## Changelog
+- 2026-12-26 — v0.4.0 Pro polish + RAW Phase 2 (LibRaw) + Phase 3
+  (mask brush/history/XMP/batch sync), Bishal: all remaining phases
+  complete before publish. RAW capture deferred honestly.
 - 2026-12-26 — v0.3.0 Pro Mode Phase 1 (Bishal approved): Simple|Pro
   toggle, Develop/Grade/Effects/Presets, curves/HSL/wheels/split/LUT
   import+looks/scopes/presets+batch/JPEG-PNG-TIFF export, More picker,

@@ -1,5 +1,23 @@
 package com.bishalaryal.lumagallery.ui.elements
 
+import com.bishalaryal.lumagallery.ui.theme.DesignTokens
+
+import androidx.compose.ui.unit.dp
+
+import androidx.compose.material3.Text
+
+import androidx.compose.foundation.layout.padding
+
+import androidx.compose.ui.draw.clip
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.ui.unit.sp
+
+import androidx.compose.ui.text.font.FontWeight
+
+import androidx.compose.ui.graphics.Color
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -168,6 +186,15 @@ fun MediaThumbnail(
                         bmp = null
                     }
                 }
+                if (bmp == null && !item.isVideo &&
+                    com.bishalaryal.lumagallery.ui.screens.isRawFile(
+                        item.name, item.mimeType)) {
+                    // RAW grid thumb: embedded preview via LibRaw.
+                    val file = com.bishalaryal.lumagallery.data.RawEngine
+                        .copyToCache(context, item.uri, item.name)
+                    if (file != null) bmp = com.bishalaryal.lumagallery.data
+                        .RawEngine.embeddedPreview(file.absolutePath)
+                }
                 bmp
             }
             if (loaded != null) {
@@ -204,6 +231,15 @@ fun MediaThumbnail(
                 tint = colors.onSurfaceMuted.copy(alpha = if (failed) 0.75f else 0.38f),
                 modifier = Modifier.fillMaxSize(0.38f),
             )
+        }
+        if (!item.isVideo && com.bishalaryal.lumagallery.ui.screens
+                .isRawFile(item.name, item.mimeType)) {
+            Text("RAW", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                color = Color.Black,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(DesignTokens.Editor.SelectedYellow)
+                    .padding(horizontal = 5.dp, vertical = 1.dp))
         }
     }
 }

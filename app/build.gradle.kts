@@ -23,8 +23,8 @@ android {
         applicationId = "com.bishalaryal.lumagallery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.3.0"
+        versionCode = 8
+        versionName = "0.4.0"
         // arm64 only: MediaPipe/LiteRT native libs would otherwise bloat the
         // APK with 4 ABIs. Bishal's phone + modern Android phones are arm64.
         ndk { abiFilters += "arm64-v8a" }

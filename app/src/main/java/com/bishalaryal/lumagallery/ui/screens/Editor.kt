@@ -134,6 +134,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.bishalaryal.lumagallery.data.MediaRepository
 import com.bishalaryal.lumagallery.data.Prefs
+import com.bishalaryal.lumagallery.data.RawEngine
+import com.bishalaryal.lumagallery.data.RawInfo
 import com.bishalaryal.lumagallery.data.formatSize
 import com.bishalaryal.lumagallery.ui.elements.BarIconButton
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
@@ -973,6 +975,14 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     var splitCompare by remember { mutableStateOf(false) }
     var splitFraction by remember { mutableFloatStateOf(0.5f) }
     var exportOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    var maskErase by remember { mutableStateOf(false) }
+    var maskBrush by remember { mutableFloatStateOf(0.06f) }
+    // RAW develop (Phase 2): LibRaw decode state
+    var rawPath by remember(item.id) { mutableStateOf<String?>(null) }
+    var rawInfo by remember(item.id) { mutableStateOf<RawInfo?>(null) }
+    var rawFallback by remember(item.id) { mutableStateOf(false) }
+    var rawDecoding by remember(item.id) { mutableStateOf(false) }
     var sourceLoaded by remember(item.id) { mutableStateOf(false) }
     var subjectMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
     var hairMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
@@ -1084,13 +1094,27 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
                 // Full-res where memory allows (6000px cap), tiled grading.
-                val full = MediaRepository.loadBitmap(context, item.uri, 6000)
+                // RAW: full LibRaw decode (exposure/WB applied in decode).
+                val full = (if (rawFile && rawPath != null && !rawFallback) {
+                    val decoded = RawEngine.decode(rawPath!!, proSettings,
+                        halfSize = false)
+                    if (decoded != null &&
+                        max(decoded.width, decoded.height) > 6000) {
+                        val sc = 6000f / max(decoded.width, decoded.height)
+                        Bitmap.createScaledBitmap(decoded,
+                            (decoded.width * sc).roundToInt(),
+                            (decoded.height * sc).roundToInt(), true)
+                    } else decoded
+                } else null)
+                    ?: MediaRepository.loadBitmap(context, item.uri, 6000)
                     ?: source ?: return@withContext null
                 val base = if (state == EditState()) full else applyPipeline(
                     full, state, applyCrop = true, mask = subjectMask,
                     faces = faceBoxes, bgBitmap = bgBitmap, hairMask = hairMask,
                     tapMask = tapMask, context = context)
-                val graded = applyProTiled(base, proSettings, context)
+                val graded = applyProTiled(base,
+                    if (rawFile && !rawFallback) proSettings.copy(exposure = 0f)
+                    else proSettings, context)
                 MediaRepository.saveProExport(context, graded, format, quality, item.uri)
             }
             saving = false
@@ -1102,10 +1126,54 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     }
 
     LaunchedEffect(item.id) {
-        source = withContext(Dispatchers.IO) {
-            MediaRepository.loadBitmap(context, item.uri, 2048)
+        if (rawFile) {
+            rawDecoding = true
+            val result = withContext(Dispatchers.IO) {
+                val file = RawEngine.copyToCache(context, item.uri, item.name)
+                if (file == null) null else {
+                    val info = RawEngine.probe(file.absolutePath)
+                    val decoded = RawEngine.decode(file.absolutePath,
+                        ProSettings(), halfSize = true)
+                    if (decoded != null) {
+                        Triple(file.absolutePath, info, decoded to false)
+                    } else {
+                        val embedded = RawEngine.embeddedPreview(file.absolutePath)
+                            ?: MediaRepository.loadBitmap(context, item.uri, 2048)
+                        if (embedded != null)
+                            Triple(file.absolutePath, info, embedded to true)
+                        else null
+                    }
+                }
+            }
+            if (result != null) {
+                rawPath = result.first; rawInfo = result.second
+                source = result.third.first; rawFallback = result.third.second
+            } else {
+                source = withContext(Dispatchers.IO) {
+                    MediaRepository.loadBitmap(context, item.uri, 2048)
+                }
+                rawFallback = source != null
+            }
+            rawDecoding = false
+        } else {
+            source = withContext(Dispatchers.IO) {
+                MediaRepository.loadBitmap(context, item.uri, 2048)
+            }
         }
         sourceLoaded = true
+    }
+    // RAW re-decode when develop params change (WB / EV / demosaic), debounced.
+    LaunchedEffect(rawPath, proSettings.rawTempK, proSettings.rawTint,
+        proSettings.exposure, proSettings.rawQuality, proSettings.rawHighlight) {
+        val path = rawPath ?: return@LaunchedEffect
+        if (!rawFile || rawFallback) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        rawDecoding = true
+        val decoded = withContext(Dispatchers.IO) {
+            RawEngine.decode(path, proSettings, halfSize = true)
+        }
+        if (decoded != null) source = decoded
+        rawDecoding = false
     }
     // Preview at reduced size for responsiveness; Save uses full source.
     val previewSource = remember(source) {
@@ -1367,7 +1435,9 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         val base = proBase ?: run { proPreview = null; return@LaunchedEffect }
         kotlinx.coroutines.delay(50)
         proPreview = withContext(Dispatchers.Default) {
-            if (proSettings.isDefault) base else applyPro(base, proSettings, context)
+            val grade = if (rawFile && !rawFallback)
+                proSettings.copy(exposure = 0f) else proSettings
+            if (grade.isDefault) base else applyPro(base, grade, context)
         }
     }
     val clippingBmp = remember(proPreview, showClipping) {
@@ -1453,6 +1523,8 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                         onClick = { menuOpen = false; save() })
                     DropdownMenuItem(text = { Text("Details") },
                         onClick = { menuOpen = false; detailsOpen = true })
+                    if (proMode) DropdownMenuItem(text = { Text("History") },
+                        onClick = { menuOpen = false; historyOpen = true })
                     DropdownMenuItem(text = { Text("Reset all edits") },
                         onClick = { menuOpen = false; resetAll() })
                 }
@@ -1462,7 +1534,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         // Preview (one surface)
         Box(
             Modifier.fillMaxWidth().weight(1f)
-                .padding(horizontal = DesignTokens.Space.Md),
+                .padding(horizontal = DesignTokens.Space.Xs),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = displayBitmap
@@ -1475,9 +1547,9 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                         color = colors.onSurface, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(DesignTokens.Space.Sm))
                     Text(if (rawFile)
-                        "True RAW develop is coming in Pro Mode Phase 2. " +
-                        "This file's preview is not readable by Android, so " +
-                        "grading is not available for it yet."
+                        "LibRaw could not decode this RAW file and it has " +
+                        "no readable embedded preview, so editing is not " +
+                        "available for it."
                         else "Try another photo.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
@@ -1544,12 +1616,89 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                         }
                     }
                 }
+                // Mask brush overlay (Phase 3): paint/erase on photo
+                if (proMode && proTab == 4 && !comparing) {
+                    Canvas(Modifier.fillMaxSize()
+                        .pointerInput(maskErase, maskBrush) {
+                            detectDragGestures(
+                                onDragStart = { off ->
+                                    val rect = fitRect(size.width.toFloat(),
+                                        size.height.toFloat(), bmp.width, bmp.height)
+                                    val nx = (off.x - rect[0]) / rect[2]
+                                    val ny = (off.y - rect[1]) / rect[3]
+                                    if (nx in 0f..1f && ny in 0f..1f) {
+                                        if (maskErase) {
+                                            proUpdate(proSettings.copy(maskData =
+                                                eraseMaskPoints(proSettings.maskData,
+                                                    nx, ny, maskBrush * 1.6f)), true)
+                                        } else {
+                                            val pt = String.format(
+                                                java.util.Locale.US,
+                                                "%.3f,%.3f,%.3f", nx, ny, maskBrush)
+                                            proUpdate(proSettings.copy(maskData =
+                                                if (proSettings.maskData.isBlank()) pt
+                                                else proSettings.maskData + "|" + pt),
+                                                commitNow = false)
+                                        }
+                                    }
+                                },
+                                onDragEnd = { proCommit() },
+                            ) { change, _ ->
+                                val rect = fitRect(size.width.toFloat(),
+                                    size.height.toFloat(), bmp.width, bmp.height)
+                                val nx = (change.position.x - rect[0]) / rect[2]
+                                val ny = (change.position.y - rect[1]) / rect[3]
+                                if (nx in 0f..1f && ny in 0f..1f) {
+                                    if (maskErase) {
+                                        proUpdate(proSettings.copy(maskData =
+                                            eraseMaskPoints(proSettings.maskData,
+                                                nx, ny, maskBrush * 1.6f)),
+                                            commitNow = false)
+                                    } else {
+                                        val pt = String.format(
+                                            java.util.Locale.US,
+                                            "%.3f,%.3f,%.3f", nx, ny, maskBrush)
+                                        val data = proSettings.maskData
+                                        proUpdate(proSettings.copy(maskData =
+                                            if (data.isBlank() || data.endsWith("|"))
+                                                data + pt else data + ";" + pt),
+                                            commitNow = false)
+                                    }
+                                }
+                            }
+                        }) {
+                        // Show painted mask as yellow tint dots
+                        val rect = fitRect(size.width, size.height,
+                            bmp.width, bmp.height)
+                        val minDim = minOf(rect[2], rect[3])
+                        for (stroke in proSettings.maskData.split('|')) {
+                            if (stroke.isBlank()) continue
+                            for (pt in stroke.split(';')) {
+                                val parts = pt.split(',')
+                                if (parts.size < 3) continue
+                                val cx = rect[0] +
+                                    (parts[0].toFloatOrNull() ?: continue) * rect[2]
+                                val cy = rect[1] +
+                                    (parts[1].toFloatOrNull() ?: continue) * rect[3]
+                                val r = (parts[2].toFloatOrNull() ?: 0.06f) * minDim
+                                drawCircle(EditorYellow.copy(alpha = 0.28f), r,
+                                    Offset(cx, cy))
+                            }
+                        }
+                    }
+                }
             }
         }
 
         // Pro overlays: RAW note, scopes, clipping, split compare
         if (proMode && rawFile) {
-            Text("RAW file — grading the rendered preview. True RAW develop: Phase 2.",
+            Text(when {
+                rawDecoding -> "RAW — developing with LibRaw…"
+                rawFallback -> "RAW — LibRaw decode unavailable, grading " +
+                    "embedded preview only (not true RAW develop)."
+                rawInfo != null -> "RAW · LibRaw develop · " + rawInfo!!.summary()
+                else -> "RAW · LibRaw develop"
+            },
                 fontSize = 11.sp, color = colors.onSurfaceMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
@@ -1605,7 +1754,11 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                 update = { new, commitNow -> proUpdate(new, commitNow) },
                 commit = { proCommit() },
                 toast = { actions.toast(it) },
-                onBatchDone = { actions.refresh() })
+                onBatchDone = { actions.refresh() },
+                isRaw = rawFile && !rawFallback,
+                rawNote = rawInfo?.summary(),
+                maskErase = maskErase, onMaskErase = { maskErase = it },
+                maskBrush = maskBrush, onMaskBrush = { maskBrush = it })
         } else when (tab) {
             0 -> CropPanel(state, previewSource, ::update, { commit() }, ::resetAll)
             1 -> AiPanel(
@@ -1689,7 +1842,7 @@ cutoutModuleReady = false,
                 .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            (if (proMode) listOf("Develop", "Grade", "Effects", "Presets")
+            (if (proMode) listOf("Develop", "Grade", "Effects", "Presets", "Mask")
              else listOf("Crop", "AI Edit", "Adjust", "Filter", "Watermark", "Markup"))
                 .forEachIndexed { i, label ->
                 val selected = (if (proMode) proTab else tab) == i
@@ -1710,6 +1863,59 @@ cutoutModuleReady = false,
         } // Column: tab panel + bottom tabs
     }
 
+    if (historyOpen) {
+        // History panel (Phase 3): tap a step to jump there.
+        val steps = proPast + proSettings
+        AlertDialog(onDismissRequest = { historyOpen = false },
+            title = { Text("History") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())) {
+                    steps.forEachIndexed { i, step ->
+                        val isCurrent = i == steps.lastIndex && proFuture.isEmpty()
+                        val label = when {
+                            i == 0 && step.isDefault -> "Original"
+                            i == 0 -> proChangeLabel(ProSettings(), step)
+                            else -> proChangeLabel(steps[i - 1], step)
+                        }
+                        Row(Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isCurrent) EditorYellow.copy(alpha = 0.35f)
+                                else Color.Transparent)
+                            .clickable(role = Role.Button) {
+                                proPast = steps.take(i)
+                                proFuture = steps.drop(i + 1) + proFuture
+                                proSettings = step; proCommitted = step
+                                historyOpen = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}", fontSize = 12.sp,
+                                color = colors.onSurfaceMuted,
+                                modifier = Modifier.width(28.dp))
+                            Text(label, fontSize = 14.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold
+                                    else FontWeight.Normal,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f), maxLines = 1)
+                            if (isCurrent) Text("Current", fontSize = 11.sp,
+                                color = colors.onSurfaceMuted)
+                        }
+                    }
+                    if (proFuture.isNotEmpty()) {
+                        Text("Redo steps: ${proFuture.size} (use redo arrow)",
+                            fontSize = 11.sp, color = colors.onSurfaceMuted,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (steps.size == 1) Text(
+                        "No Pro edits yet. Adjustments will appear here.",
+                        fontSize = 12.sp, color = colors.onSurfaceMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { historyOpen = false }) { Text("Done") }
+            })
+    }
     if (exportOpen) {
         var format by remember { mutableStateOf("JPEG") }
         var quality by remember { mutableFloatStateOf(95f) }
@@ -1728,7 +1934,8 @@ cutoutModuleReady = false,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurface)
                         LumaSlider(quality, { quality = it },
-                            Modifier.fillMaxWidth(), 40f..100f)
+                            Modifier.fillMaxWidth(), 40f..100f,
+                            trackColor = EditorYellow)
                         Text("Camera EXIF is copied where possible.",
                             fontSize = 12.sp, color = colors.onSurfaceMuted)
                     } else if (format == "TIFF") {

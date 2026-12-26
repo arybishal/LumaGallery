@@ -85,11 +85,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Pro Mode Phase 1 (v0.3.0, Bishal approved 26 Dec 2026): professional
- * color grading on JPEG/HEIF/PNG. Develop / Grade / Effects / Presets.
- * RAW develop is Phase 2 (LibRaw) — RAW files open here with an honest
- * note and grading on the rendered preview only, never faked as RAW.
- * All processing is own code, offline. Original never overwritten.
+ * Pro Mode (v0.3.0 Phase 1 grade, v0.4.0 Phase 2 RAW + Phase 3):
+ * Develop / Grade / Effects / Presets / Mask. RAW develop via LibRaw
+ * (CDDL-1.0, see NOTICE + Settings > About). Local mask brush, history,
+ * XMP sidecar, batch sync. Offline. Original never overwritten.
  */
 
 data class CurvePoint(val x: Float, val y: Float)
@@ -122,6 +121,16 @@ data class ProSettings(
     val fade: Float = 0f, val halation: Float = 0f,
     val bwEnabled: Boolean = false,
     val bwMix: List<Float> = List(6) { 0f }, // R G B Y C M, -100..100
+    // RAW develop (Phase 2, LibRaw). rawTempK 0 = as-shot white balance.
+    val rawTempK: Float = 0f, val rawTint: Float = 0f, // tint -100..100
+    val rawQuality: Int = 1, // 0 fast demosaic, 1 quality
+    val rawHighlight: Boolean = true, // highlight recovery
+    // Local mask (Phase 3): strokes "x,y,r;x,y,r|..." normalized 0..1,
+    // r relative to min(image w,h). Adjustments apply inside mask only.
+    val maskData: String = "",
+    val maskExposure: Float = 0f, val maskClarity: Float = 0f,
+    val maskSaturation: Float = 0f, val maskFeather: Float = 30f, // 0..100
+    val maskInvert: Boolean = false,
 ) {
     val isDefault: Boolean get() = this == ProSettings()
 
@@ -153,6 +162,14 @@ data class ProSettings(
         o.put("fade", fade.toDouble()); o.put("halation", halation.toDouble())
         o.put("bwEnabled", bwEnabled)
         o.put("bwMix", JSONArray(bwMix.map { it.toDouble() }))
+        o.put("rawTempK", rawTempK.toDouble()); o.put("rawTint", rawTint.toDouble())
+        o.put("rawQuality", rawQuality); o.put("rawHighlight", rawHighlight)
+        o.put("maskData", maskData)
+        o.put("maskExposure", maskExposure.toDouble())
+        o.put("maskClarity", maskClarity.toDouble())
+        o.put("maskSaturation", maskSaturation.toDouble())
+        o.put("maskFeather", maskFeather.toDouble())
+        o.put("maskInvert", maskInvert)
         return o
     }
 
@@ -193,6 +210,14 @@ data class ProSettings(
                 lutName = o.optString("lutName", "None"), lutIntensity = f("lutIntensity", 1f),
                 fade = f("fade"), halation = f("halation"),
                 bwEnabled = o.optBoolean("bwEnabled", false), bwMix = floats("bwMix", 6),
+                rawTempK = f("rawTempK"), rawTint = f("rawTint"),
+                rawQuality = o.optInt("rawQuality", 1),
+                rawHighlight = o.optBoolean("rawHighlight", true),
+                maskData = o.optString("maskData", ""),
+                maskExposure = f("maskExposure"), maskClarity = f("maskClarity"),
+                maskSaturation = f("maskSaturation"),
+                maskFeather = f("maskFeather", 30f),
+                maskInvert = o.optBoolean("maskInvert", false),
             )
         }
     }
@@ -642,6 +667,62 @@ fun applyPro(
                 (clamp01(b) * 255f).roundToInt()
         }
     }
+    // --- local mask (Phase 3): exposure/clarity/saturation inside brush ---
+    if (s.maskData.isNotBlank() &&
+        (s.maskExposure != 0f || s.maskClarity != 0f || s.maskSaturation != 0f)) {
+        val maskPx = IntArray(w * h)
+        val minDim = min(w, totalH).toFloat()
+        for (stroke in s.maskData.split('|')) {
+            if (stroke.isBlank()) continue
+            for (pt in stroke.split(';')) {
+                val parts = pt.split(',')
+                if (parts.size < 3) continue
+                val cx = (parts[0].toFloatOrNull() ?: continue) * w
+                val cy = (parts[1].toFloatOrNull() ?: continue) * totalH - yOffset
+                val r = ((parts[2].toFloatOrNull() ?: 0.06f) * minDim).coerceAtLeast(2f)
+                val x0 = max(0, (cx - r).toInt()); val x1 = min(w - 1, (cx + r).toInt())
+                val y0 = max(0, (cy - r).toInt()); val y1 = min(h - 1, (cy + r).toInt())
+                for (yy in y0..y1) for (xx in x0..x1) {
+                    val d = hypot(xx - cx, yy - cy) / r
+                    if (d < 1f) {
+                        val a = ((1f - d * d) * 255f).roundToInt()
+                        val idx = yy * w + xx
+                        if (a > (maskPx[idx] and 0xFF)) maskPx[idx] = a
+                    }
+                }
+            }
+        }
+        val featherR = max(1, (s.maskFeather / 100f * 24f * scale).roundToInt())
+        val blurredMask = boxBlur(
+            IntArray(maskPx.size) { val a = maskPx[it] and 0xFF; (a shl 16) or (a shl 8) or a },
+            w, h, featherR)
+        val blurredImg = if (s.maskClarity != 0f)
+            boxBlur(pixels, w, h, max(1, (10f * scale).roundToInt())) else null
+        val gain = 2.0.pow((s.maskExposure / 50f).toDouble()).toFloat()
+        val satF = 1f + s.maskSaturation / 100f
+        for (i in pixels.indices) {
+            var a = (blurredMask[i] and 0xFF) / 255f
+            if (s.maskInvert) a = 1f - a
+            if (a <= 0.003f) continue
+            val p = pixels[i]
+            var r = ((p shr 16) and 0xFF).toFloat()
+            var g = ((p shr 8) and 0xFF).toFloat()
+            var b = (p and 0xFF).toFloat()
+            if (blurredImg != null) {
+                val q = blurredImg[i]; val amt = s.maskClarity / 100f * 0.9f
+                r += (r - ((q shr 16) and 0xFF)) * amt
+                g += (g - ((q shr 8) and 0xFF)) * amt
+                b += (b - (q and 0xFF)) * amt
+            }
+            r *= gain; g *= gain; b *= gain
+            val l = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            r = l + (r - l) * satF; g = l + (g - l) * satF; b = l + (b - l) * satF
+            fun mix(orig: Int, adj: Float) =
+                (orig + (adj.coerceIn(0f, 255f) - orig) * a).roundToInt()
+            pixels[i] = (0xFF shl 24) or (mix((p shr 16) and 0xFF, r) shl 16) or
+                (mix((p shr 8) and 0xFF, g) shl 8) or mix(p and 0xFF, b)
+        }
+    }
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     out.setPixels(pixels, 0, w, 0, 0, w, h)
     return out
@@ -899,10 +980,12 @@ private fun ProSlider(label: String, value: Float, range: ClosedFloatingPointRan
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 13.sp, color = colors.onSurface,
-            modifier = Modifier.width(118.dp), maxLines = 1)
-        LumaSlider(value, onChange, Modifier.weight(1f), range, onFinished)
+            modifier = Modifier.width(104.dp), maxLines = 1, softWrap = false)
+        LumaSlider(value, onChange, Modifier.weight(1f), range, onFinished,
+            trackColor = ProYellow)
         Text(format(value), fontSize = 13.sp, color = colors.onSurfaceMuted,
-            textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+            textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+            modifier = Modifier.width(60.dp))
     }
 }
 
@@ -1065,6 +1148,12 @@ fun ProPanel(
     commit: () -> Unit,
     toast: (String) -> Unit,
     onBatchDone: () -> Unit,
+    isRaw: Boolean = false,
+    rawNote: String? = null,
+    maskErase: Boolean = false,
+    onMaskErase: (Boolean) -> Unit = {},
+    maskBrush: Float = 0.06f,
+    onMaskBrush: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val colors = LocalLumaColors.current
@@ -1074,11 +1163,48 @@ fun ProPanel(
     fun toggle(name: String) { openGroup = if (openGroup == name) "" else name }
     fun set(new: ProSettings) = update(new, false)
 
-    Column(Modifier.fillMaxWidth().heightIn(max = 318.dp)
+    Column(Modifier.fillMaxWidth().heightIn(max = 302.dp)
         .verticalScroll(rememberScrollState())
         .padding(horizontal = DesignTokens.Space.Md)) {
         when (tab) {
             0 -> { // Develop
+                if (isRaw) {
+                    ProGroup("White Balance — RAW (LibRaw)", openGroup == "WB", { toggle("WB") }) {
+                        if (rawNote != null) Text(rawNote, fontSize = 11.sp,
+                            color = colors.onSurfaceMuted)
+                        ProSlider("Temp", if (settings.rawTempK == 0f) 5500f
+                            else settings.rawTempK, 2000f..10000f,
+                            format = { if (settings.rawTempK == 0f) "As Shot"
+                                else "${it.roundToInt()}K" },
+                            onChange = { set(settings.copy(rawTempK = it)) },
+                            onFinished = commit)
+                        ProSlider("Tint", settings.rawTint, -100f..100f,
+                            onChange = { set(settings.copy(rawTint = it)) },
+                            onFinished = commit)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                                .horizontalScroll(rememberScrollState())) {
+                            listOf("As Shot" to 0f, "Daylight" to 5500f,
+                                "Cloudy" to 6500f, "Shade" to 7500f,
+                                "Tungsten" to 3200f).forEach { (label, k) ->
+                                ProChip(label, settings.rawTempK == k) {
+                                    update(settings.copy(rawTempK = k), true)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            ProChip("Demosaic Fast", settings.rawQuality == 0) {
+                                update(settings.copy(rawQuality = 0), true) }
+                            ProChip("Demosaic Quality", settings.rawQuality == 1) {
+                                update(settings.copy(rawQuality = 1), true) }
+                            ProChip("Highlight Recovery", settings.rawHighlight) {
+                                update(settings.copy(
+                                    rawHighlight = !settings.rawHighlight), true) }
+                        }
+                    }
+                } else {
                 ProGroup("White Balance (JPEG approx.)", openGroup == "WB", { toggle("WB") }) {
                     ProSlider("Temp", settings.temp, -100f..100f,
                         onChange = { set(settings.copy(temp = it)) }, onFinished = commit)
@@ -1095,9 +1221,10 @@ fun ProPanel(
                         }
                     }
                 }
+                }
                 ProGroup("Tone", openGroup == "Tone", { toggle("Tone") }) {
                     ProSlider("Exposure", settings.exposure, -100f..100f,
-                        format = { String.format("%+.1f EV", it / 50f) },
+                        format = { String.format("%+.1fEV", it / 50f) },
                         onChange = { set(settings.copy(exposure = it)) }, onFinished = commit)
                     ProSlider("Contrast", settings.contrast, -100f..100f,
                         onChange = { set(settings.copy(contrast = it)) }, onFinished = commit)
@@ -1322,6 +1449,42 @@ fun ProPanel(
                         onChange = { set(settings.copy(vignette = it)) }, onFinished = commit)
                 }
             }
+            4 -> { // Mask (Phase 3 local adjustment)
+                Text("Paint on the photo. Exposure / Clarity / Saturation " +
+                    "apply only inside the painted area.",
+                    fontSize = 12.sp, color = colors.onSurfaceMuted)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    ProChip("Paint", !maskErase) { onMaskErase(false) }
+                    ProChip("Erase", maskErase) { onMaskErase(true) }
+                    ProChip("Invert", settings.maskInvert) {
+                        update(settings.copy(maskInvert = !settings.maskInvert), true) }
+                    ProChip("Clear mask", false) {
+                        update(settings.copy(maskData = ""), true)
+                        toast("Mask cleared") }
+                }
+                Spacer(Modifier.height(6.dp))
+                ProSlider("Brush size", maskBrush * 1000f, 20f..200f,
+                    format = { it.roundToInt().toString() },
+                    onChange = { onMaskBrush(it / 1000f) }, onFinished = {})
+                ProSlider("Mask Exposure", settings.maskExposure, -100f..100f,
+                    format = { String.format("%+.1fEV", it / 50f) },
+                    onChange = { set(settings.copy(maskExposure = it)) },
+                    onFinished = commit)
+                ProSlider("Mask Clarity", settings.maskClarity, -100f..100f,
+                    onChange = { set(settings.copy(maskClarity = it)) },
+                    onFinished = commit)
+                ProSlider("Mask Saturation", settings.maskSaturation, -100f..100f,
+                    onChange = { set(settings.copy(maskSaturation = it)) },
+                    onFinished = commit)
+                ProSlider("Feather", settings.maskFeather, 0f..100f,
+                    onChange = { set(settings.copy(maskFeather = it)) },
+                    onFinished = commit)
+                Text(if (settings.maskData.isBlank()) "No mask painted yet"
+                    else "Mask painted — adjustments are live in preview",
+                    fontSize = 11.sp, color = colors.onSurfaceMuted)
+            }
             else -> { // Presets
                 var userPresets by remember { mutableStateOf(ProPresetStore.load(context)) }
                 var saveDialog by remember { mutableStateOf(false) }
@@ -1385,13 +1548,79 @@ fun ProPanel(
                     }
                 }
 
+                val xmpExportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                    if (uri != null) scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            try {
+                                context.contentResolver.openOutputStream(uri)?.use {
+                                    it.write(proSettingsToXmp(settings).toByteArray())
+                                }; true
+                            } catch (_: Exception) { false }
+                        }
+                        toast(if (ok) "XMP sidecar exported" else "XMP export failed")
+                    }
+                }
+                val xmpImportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) scope.launch {
+                        val imported = withContext(Dispatchers.IO) {
+                            try {
+                                val text = context.contentResolver.openInputStream(uri)
+                                    ?.bufferedReader()?.readText() ?: ""
+                                proSettingsFromXmp(text)
+                            } catch (_: Exception) { null }
+                        }
+                        if (imported == null) toast("No Pro settings found in that XMP")
+                        else { update(imported, true); toast("XMP settings applied") }
+                    }
+                }
+                val syncFilesLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                    if (uris.isNotEmpty() && !batchBusy) {
+                        batchBusy = true
+                        scope.launch {
+                            var saved = 0
+                            withContext(Dispatchers.IO) {
+                                for (uri in uris.take(30)) {
+                                    val name = try {
+                                        var n = ""
+                                        context.contentResolver.query(uri, null, null,
+                                            null, null)?.use { c ->
+                                            if (c.moveToFirst()) {
+                                                val idx = c.getColumnIndex(
+                                                    android.provider.OpenableColumns.DISPLAY_NAME)
+                                                if (idx >= 0) n = c.getString(idx) ?: ""
+                                            }
+                                        }; n
+                                    } catch (_: Exception) { "" }
+                                    val bmp = if (isRawFile(name, ""))
+                                        com.bishalaryal.lumagallery.data.RawEngine
+                                            .decodeUri(context, uri, name, settings,
+                                                halfSize = false)
+                                            ?: MediaRepository.loadBitmap(context, uri, 3000)
+                                    else MediaRepository.loadBitmap(context, uri, 3000)
+                                    if (bmp == null) continue
+                                    val gradeSettings = if (isRawFile(name, ""))
+                                        settings.copy(exposure = 0f) else settings
+                                    val graded = applyProTiled(bmp, gradeSettings, context)
+                                    if (MediaRepository.saveBitmapCopy(
+                                            context, graded, "LumaPro") != null) saved++
+                                }
+                            }
+                            batchBusy = false
+                            toast("Sync done — $saved copy saved")
+                            onBatchDone()
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     ProChip("Save current as preset", false) { saveDialog = true }
                     ProChip("Import", false) { importLauncher.launch(arrayOf("*/*")) }
                     ProChip("Export", false) {
                         exportLauncher.launch("luma-pro-presets.json") }
-                    ProChip(if (batchBusy) "Batch working…" else "Batch apply current",
+                    ProChip(if (batchBusy) "Syncing…" else "Sync to photos",
                         false) {
                         if (!batchBusy) {
                             batchPreset = ProPreset("Current", settings)
@@ -1438,9 +1667,13 @@ fun ProPanel(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProChip("Batch apply a preset…", false) {
-                        toast("Tap a preset to apply it here, then Batch apply current")
+                    ProChip("Sync a preset…", false) {
+                        toast("Tap a preset to apply it here, then Sync to photos")
                     }
+                    ProChip("Export XMP", false) { xmpExportLauncher.launch("luma-pro.xmp") }
+                    ProChip("Import XMP", false) { xmpImportLauncher.launch(arrayOf("*/*")) }
+                    ProChip("Sync to RAW/files", false) {
+                        if (!batchBusy) syncFilesLauncher.launch(arrayOf("*/*")) }
                     ProChip("Reset Pro", false) { update(ProSettings(), true) }
                 }
 
@@ -1509,6 +1742,136 @@ fun ProPanel(
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        // Bottom clearance: last slider row never hides under the tab bar.
+        Spacer(Modifier.height(30.dp))
     }
+}
+
+// ---------------- XMP sidecar + history labels (Phase 3) ----------------
+
+/** XMP sidecar: standard crs: fields + full Luma settings for exact restore. */
+fun proSettingsToXmp(s: ProSettings): String {
+    val json = s.toJson().toString()
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;")
+    fun f(v: Float) = String.format(java.util.Locale.US, "%+.2f", v)
+    return """<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    xmlns:luma="https://github.com/arybishal/LumaGallery/pro"
+    crs:Version="15.0" crs:ProcessVersion="15.4"
+    crs:WhiteBalance="${if (s.rawTempK == 0f) "As Shot" else "Custom"}"
+    crs:Temperature="${if (s.rawTempK == 0f) 5500 else s.rawTempK.roundToInt()}"
+    crs:Tint="${s.rawTint.roundToInt()}"
+    crs:Exposure2012="${f(s.exposure / 50f)}"
+    crs:Contrast2012="${s.contrast.roundToInt()}"
+    crs:Highlights2012="${s.highlights.roundToInt()}"
+    crs:Shadows2012="${s.shadows.roundToInt()}"
+    crs:Whites2012="${s.whites.roundToInt()}"
+    crs:Blacks2012="${s.blacks.roundToInt()}"
+    crs:Texture="${s.texture.roundToInt()}"
+    crs:Clarity2012="${s.clarity.roundToInt()}"
+    crs:Dehaze="${s.dehaze.roundToInt()}"
+    crs:Vibrance="${s.vibrance.roundToInt()}"
+    crs:Saturation="${s.saturation.roundToInt()}"
+    crs:Sharpness="${s.sharpness.roundToInt()}"
+    crs:LuminanceSmoothing="${s.noiseReduction.roundToInt()}"
+    crs:PostCropVignetteAmount="${s.vignette.roundToInt()}"
+    crs:GrainAmount="${s.grain.roundToInt()}"
+    luma:ProSettingsJson="$json"/>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"""
+}
+
+/** Import XMP: exact Luma JSON if present, else map common crs: fields. */
+fun proSettingsFromXmp(text: String): ProSettings? {
+    val jsonMatch = Regex("luma:ProSettingsJson=\"([^\"]*)\"").find(text)
+    if (jsonMatch != null) {
+        val unescaped = jsonMatch.groupValues[1]
+            .replace("&quot;", "\"").replace("&lt;", "<")
+            .replace("&gt;", ">").replace("&amp;", "&")
+        return try { ProSettings.fromJson(JSONObject(unescaped)) }
+        catch (_: Exception) { null }
+    }
+    fun attr(name: String): Float? =
+        Regex("crs:$name=\"([+-]?[0-9.]+)\"").find(text)
+            ?.groupValues?.get(1)?.toFloatOrNull()
+    fun elem(name: String): Float? =
+        Regex("<crs:$name>([+-]?[0-9.]+)</crs:$name>").find(text)
+            ?.groupValues?.get(1)?.toFloatOrNull()
+    fun v(name: String) = attr(name) ?: elem(name)
+    if (v("Exposure2012") == null && v("Contrast2012") == null &&
+        v("Temperature") == null) return null
+    val tempK = v("Temperature") ?: 0f
+    return ProSettings(
+        exposure = ((v("Exposure2012") ?: 0f) * 50f).coerceIn(-100f, 100f),
+        contrast = v("Contrast2012") ?: 0f,
+        highlights = v("Highlights2012") ?: 0f,
+        shadows = v("Shadows2012") ?: 0f,
+        whites = v("Whites2012") ?: 0f, blacks = v("Blacks2012") ?: 0f,
+        texture = v("Texture") ?: 0f, clarity = v("Clarity2012") ?: 0f,
+        dehaze = v("Dehaze") ?: 0f, vibrance = v("Vibrance") ?: 0f,
+        saturation = v("Saturation") ?: 0f,
+        sharpness = v("Sharpness") ?: 0f,
+        noiseReduction = v("LuminanceSmoothing") ?: 0f,
+        vignette = v("PostCropVignetteAmount") ?: 0f,
+        grain = v("GrainAmount") ?: 0f,
+        rawTempK = if (tempK in 2000f..10000f &&
+            !text.contains("As Shot")) tempK else 0f,
+        rawTint = (v("Tint") ?: 0f).coerceIn(-100f, 100f),
+    )
+}
+
+/** Short label describing what changed between two Pro states (history). */
+fun proChangeLabel(before: ProSettings, after: ProSettings): String {
+    if (before == after) return "No change"
+    if (after.isDefault) return "Reset Pro"
+    val parts = mutableListOf<String>()
+    fun chk(name: String, a: Any, b: Any) { if (a != b) parts.add(name) }
+    chk("Exposure", before.exposure, after.exposure)
+    chk("Contrast", before.contrast, after.contrast)
+    chk("Highlights", before.highlights, after.highlights)
+    chk("Shadows", before.shadows, after.shadows)
+    chk("White Balance", before.temp to before.rawTempK, after.temp to after.rawTempK)
+    chk("Tint", before.tint to before.rawTint, after.tint to after.rawTint)
+    chk("Clarity", before.clarity, after.clarity)
+    chk("Dehaze", before.dehaze, after.dehaze)
+    chk("Saturation", before.saturation, after.saturation)
+    chk("Curves", before.curveRgb to before.curveR, after.curveRgb to after.curveR)
+    chk("HSL", before.hsl, after.hsl)
+    chk("Color Wheels", before.liftX to before.gammaX to before.gainX,
+        after.liftX to after.gammaX to after.gainX)
+    chk("Split Toning", before.splitShadowSat to before.splitHighSat,
+        after.splitShadowSat to after.splitHighSat)
+    chk("LUT", before.lutName, after.lutName)
+    chk("Mask", before.maskData, after.maskData)
+    chk("Mask Adjust", before.maskExposure to before.maskClarity,
+        after.maskExposure to after.maskClarity)
+    chk("Demosaic", before.rawQuality, after.rawQuality)
+    return when {
+        parts.isEmpty() -> "Pro adjustment"
+        parts.size <= 2 -> parts.joinToString(" + ")
+        else -> parts.take(2).joinToString(" + ") + " +${parts.size - 2} more"
+    }
+}
+
+/** Remove mask points within [radius] (normalized) of (nx, ny). */
+fun eraseMaskPoints(data: String, nx: Float, ny: Float, radius: Float): String {
+    if (data.isBlank()) return data
+    val strokes = data.split('|').mapNotNull { stroke ->
+        val kept = stroke.split(';').filter { pt ->
+            val parts = pt.split(',')
+            if (parts.size < 3) false else {
+                val px = parts[0].toFloatOrNull() ?: return@filter false
+                val py = parts[1].toFloatOrNull() ?: return@filter false
+                hypot(px - nx, py - ny) > radius
+            }
+        }
+        if (kept.isEmpty()) null else kept.joinToString(";")
+    }
+    return strokes.joinToString("|")
 }

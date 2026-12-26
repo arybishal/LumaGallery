@@ -4,7 +4,7 @@ An easy, professional Android gallery with iPhone-style liquid glass
 (Kyant0/AndroidLiquidGlass Backdrop), built for Bishal.
 
 - Package: `com.bishalaryal.lumagallery` (working name — not final)
-- Version: 0.3.0 (versionCode 7), arm64-v8a only
+- Version: 0.4.0 (versionCode 8), arm64-v8a only
 - minSdk 26, targetSdk 35, compileSdk 37.2 (Backdrop 2.0.2 requires it)
 - Kotlin + Jetpack Compose, MediaStore, no account / no server
 
@@ -33,7 +33,7 @@ Auto Enhance, Low Light, Upscale 4x, Object Eraser, Tap Select,
 Copy Text OCR English+Nepali, Doc Enhance/Scan, Smart Labels, Art Styles,
 Adjust Tone/Colors/Details, Filter
 categories with own-photo thumbnails, Watermark Frame + text, Markup pen /
-mosaic / eraser / shapes / text / signature / stickers, undo/redo, Pro Mode Phase 1: Simple|Pro toggle, Develop/Grade/Effects/Presets, curves/HSL/wheels/split toning, .cube LUT import + film looks, scopes, presets + batch, JPEG/PNG/TIFF export) ·
+mosaic / eraser / shapes / text / signature / stickers, undo/redo, Pro Mode: Simple|Pro toggle, Develop/Grade/Effects/Presets/Mask, RAW develop via LibRaw (DNG/CR2/CR3/NEF/ARW/RAF, true WB Kelvin, highlight recovery), curves/HSL/wheels/split toning, .cube LUT import + film looks, scopes, local mask brush, history panel, XMP sidecar, presets + batch sync, JPEG/PNG/TIFF export) ·
 collage (2–6 photos) · free-up-space (large files, possible duplicates,
 screenshots) · EXIF details · set as wallpaper · HEIF→JPEG on share ·
 customization (theme, accent, glass on/off + intensity, grid columns,

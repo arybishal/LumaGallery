@@ -488,8 +488,8 @@ fun ProPickerScreen(
                         horizontal = DesignTokens.Space.ScreenPadding),
                 )
                 Text(
-                    "Curves, HSL, color wheels, LUTs, scopes and presets. " +
-                        "RAW files open with a Phase 2 note.",
+                    "Curves, HSL, color wheels, LUTs, scopes, presets, mask brush. " +
+                        "RAW (DNG/CR2/CR3/NEF/ARW/RAF) develops with LibRaw.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceMuted,
                     modifier = Modifier.padding(

@@ -435,6 +435,7 @@ fun LumaSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     onValueChangeFinished: (() -> Unit)? = null,
+    trackColor: Color? = null,
 ) {
     val colors = LocalLumaColors.current
     val density = LocalDensity.current
@@ -491,7 +492,7 @@ fun LumaSlider(
         Box(
             Modifier.width(fillWidth).height(6.dp)
                 .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
-                .background(colors.accent),
+                .background(trackColor ?: colors.accent),
         )
         // Thumb centred on the value
         Box(

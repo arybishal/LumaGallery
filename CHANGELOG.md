@@ -3,6 +3,12 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.4.0 — 2026-12-26 (Pro polish + RAW Phase 2 + Phase 3, all phases complete)
+- Polish from Bishal's screenshot: Pro sliders yellow theme (not blue), Exposure value one line, last slider row never covered by tab bar, larger preview photo; same checks on Grade/Effects/Presets/Mask
+- RAW develop (LibRaw, CDDL-1.0, NOTICE + Settings > About): DNG + CR2/CR3/NEF/ARW/RAF/ORF/RW2/PEF/SRW as LibRaw supports; RAW badge in grid/viewer/picker; opens in Pro Develop with true White Balance Temp Kelvin/Tint + As Shot/Daylight/Cloudy/Shade/Tungsten, exposure EV + highlight recovery in decode, demosaic Fast/Quality, half-size cached preview, full-res export JPEG/PNG/TIFF; embedded-preview fallback with clear message if decode fails; camera/lens/ISO/aperture/shutter/focal in Details
+- Phase 3: local mask brush tab (paint/erase/invert/feather, Mask Exposure/Clarity/Saturation inside mask only), History panel (step list, tap to jump), XMP sidecar export/import (crs: fields + exact Luma restore), batch sync current settings to photos and to RAW/files (copies only)
+- Deferred honestly: in-app RAW capture (Camera2 RAW_SENSOR support varies by phone; not faked — use camera app RAW, edit here)
+
 ## v0.3.0 — 2026-12-26 (Pro Mode Phase 1: professional grading)
 - Editor top Simple | Pro toggle — Simple editor unchanged; Pro tabs: Develop / Grade / Effects / Presets
 - Develop: exposure (±2 EV), contrast, highlights, shadows, whites, blacks, Temp/Tint (JPEG approximation, labeled), texture, clarity, dehaze, vibrance, saturation, sharpness, noise reduction, vignette, grain

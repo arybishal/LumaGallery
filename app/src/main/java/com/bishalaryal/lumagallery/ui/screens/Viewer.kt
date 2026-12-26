@@ -426,7 +426,31 @@ fun DetailsSheet(item: MediaItem, position: String? = null) {
     val colors = LocalLumaColors.current
     var exif by remember(item.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(item.id) {
-        exif = withContext(Dispatchers.IO) { MediaRepository.readExif(context, item) }
+        exif = withContext(Dispatchers.IO) {
+            val base = MediaRepository.readExif(context, item).toMutableMap()
+            if (isRawFile(item.name, item.mimeType)) {
+                base["Format"] = "RAW"
+                val file = com.bishalaryal.lumagallery.data.RawEngine
+                    .copyToCache(context, item.uri, item.name)
+                val info = file?.let {
+                    com.bishalaryal.lumagallery.data.RawEngine.probe(it.absolutePath)
+                }
+                if (info != null) {
+                    if (info.make.isNotBlank()) base["Camera make"] = info.make
+                    if (info.model.isNotBlank()) base["Camera model"] = info.model
+                    if (info.lens.isNotBlank()) base["Lens"] = info.lens
+                    if (info.iso.isNotBlank()) base["ISO"] = info.iso
+                    if (info.aperture.isNotBlank()) base["Aperture"] = "f/" + info.aperture
+                    if (info.shutter.isNotBlank()) base["Exposure"] = info.shutter + "s"
+                    if (info.focal.isNotBlank()) base["Focal length"] = info.focal + "mm"
+                    if (info.width > 0) base["RAW dimensions"] =
+                        "${info.width} × ${info.height}"
+                    if (info.asShotTempK.isNotBlank())
+                        base["White balance (as shot)"] = info.asShotTempK + "K"
+                }
+            }
+            base
+        }
     }
     Column(
         Modifier.padding(DesignTokens.Space.Lg).navigationBarsPadding()

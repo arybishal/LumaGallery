@@ -205,8 +205,8 @@ object MediaRepository {
                 BitmapFactory.decodeStream(it, null, opts)
             }
             if (bmp == null && Build.VERSION.SDK_INT >= 28) {
-                // DNG/RAW rendered preview + HEIF via platform ImageDecoder.
-                // This is a rendered image only — true RAW develop is Phase 2.
+                // DNG rendered preview + HEIF via platform ImageDecoder.
+                // True RAW develop is LibRaw (RawEngine); this is fallback.
                 bmp = try {
                     val src = android.graphics.ImageDecoder.createSource(
                         context.contentResolver, uri)
@@ -266,6 +266,7 @@ object MediaRepository {
                 add("ISO", ExifInterface.TAG_ISO_SPEED_RATINGS)
                 add("Focal length", ExifInterface.TAG_FOCAL_LENGTH)
                 add("Flash", ExifInterface.TAG_FLASH)
+                add("Lens", ExifInterface.TAG_LENS_MODEL)
                 val latLong = exif.latLong
                 if (latLong != null) {
                     out["Location"] = String.format(Locale.US, "%.6f, %.6f", latLong[0], latLong[1])

@@ -1,0 +1,31 @@
+Luma Gallery — third-party notices
+===================================
+
+LibRaw
+------
+This application includes LibRaw 0.21.2, statically linked into
+liblumaraw.so (app/src/main/jniLibs/arm64-v8a/liblumaraw.so), built from
+the unmodified upstream source by native/build-libraw.sh with the JNI
+wrapper in native/lumaraw_jni.cpp.
+
+LibRaw is dual-licensed by LibRaw LLC under either:
+
+  1. the GNU Lesser General Public License version 2.1 (LGPL-2.1), or
+  2. the Common Development and Distribution License version 1.0
+     (CDDL-1.0),
+
+at the recipient's choice.
+
+LICENSE ELECTION: For Luma Gallery, LibRaw is used under the
+Common Development and Distribution License version 1.0 (CDDL-1.0).
+The full CDDL-1.0 license text is available at
+https://opensource.org/license/cddl-1-0 and in the LICENSE.CDDL file
+of the LibRaw source distribution.
+
+LibRaw source code (corresponding source for the bundled binary):
+  https://github.com/LibRaw/LibRaw/releases/tag/0.21.2
+  https://github.com/LibRaw/LibRaw/archive/refs/tags/0.21.2.tar.gz
+LibRaw project site: https://www.libraw.org/
+
+Copyright (C) 2008-2024 LibRaw LLC (info@libraw.org) and contributors.
+LibRaw is based in part on dcraw by Dave Coffin.
