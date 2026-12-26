@@ -1,5 +1,7 @@
 package com.bishalaryal.lumagallery.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
@@ -825,6 +827,13 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     var comparing by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var detailsOpen by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    // One Back = one step (v0.1.3): unsaved edits ask first, then leave editor.
+    val hasUnsavedEdits = state != EditState()
+    fun requestClose() {
+        if (hasUnsavedEdits) confirmDiscard = true else onBack()
+    }
+    BackHandler { requestClose() }
 
     fun commit() {
         if (state != lastCommitted) {
@@ -896,14 +905,35 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
         }
     }
-    val preview = remember(previewSource, state, tab, subjectMask, faceBoxes) {
-        previewSource?.let {
-            applyPipeline(it, state, applyCrop = tab != 0,
+    // Jitter fix (v0.1.3): heavy bitmap pipeline off the main thread,
+    // debounced; previous preview stays on screen while the new one renders.
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(previewSource, state, tab, subjectMask, faceBoxes) {
+        val src = previewSource ?: run { preview = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(24)
+        preview = withContext(Dispatchers.Default) {
+            applyPipeline(src, state, applyCrop = tab != 0,
                 mask = subjectMask, faces = faceBoxes)
         }
     }
     val displayBitmap = if (comparing) previewSource else preview
 
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard edits?") },
+            text = { Text("You have unsaved edits. Save a copy first, or discard them?") },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; save() }) { Text("Save copy") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") }
+                    TextButton(onClick = { confirmDiscard = false; onBack() }) { Text("Discard") }
+                }
+            },
+        )
+    }
     Column(
         Modifier.fillMaxSize()
             .background(colors.viewerBackground)
@@ -915,7 +945,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.Xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BarIconButton(Icons.Filled.Close, "Close editor", onClick = onBack)
+            BarIconButton(Icons.Filled.Close, "Close editor", onClick = { requestClose() })
             Box(Modifier.width(1.dp).height(26.dp)
                 .background(colors.onSurfaceMuted.copy(alpha = 0.4f)))
             Spacer(Modifier.width(DesignTokens.Space.Xs))
@@ -1298,7 +1328,7 @@ private fun CropPanel(
                 ToolCard(Icons.Filled.Crop, "Aspect ratio", aspectOpen) { aspectOpen = !aspectOpen }
             }
             item {
-                ToolCard(Icons.Filled.RotateRight, "Rotate", false) {
+                ToolCard(Icons.AutoMirrored.Filled.RotateRight, "Rotate", false) {
                     update(state.copy(rotation90 = (state.rotation90 + 1) % 4), true)
                 }
             }

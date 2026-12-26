@@ -87,7 +87,7 @@ object DesignTokens {
         val Lg = 20.dp; val Xl = 24.dp; val Xxl = 32.dp
         val ScreenPadding = 16.dp
         val GridGap = 3.dp
-        val BottomBarClearance = 128.dp       // nav 64 + margin 14 + gesture inset + gap (v0.1.1 fix)
+        val BottomBarClearance = 168.dp       // nav 64 + margin 14 + gesture inset + gap; v0.1.3: More Tools still hid behind nav on Bishal's phone at 128
         val TopBarClearance = 76.dp
     }
 
@@ -109,7 +109,7 @@ object DesignTokens {
         val GlassIconButton = 48.dp
         val TabIcon = 24.dp
         val RowIcon = 24.dp
-        val SettingRowMinHeight = 56.dp
+        val SettingRowMinHeight = 50.dp  // v0.1.3 minimalist compact rows
         val PinnedCardHeight = 76.dp
         val SelectionBadge = 26.dp
         val DurationBadgeHeight = 20.dp
@@ -177,9 +177,9 @@ fun lumaColors(dark: Boolean, accent: Color): LumaColors = if (dark) LumaColors(
 private val LumaTypography = Typography(
     displaySmall = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
     headlineMedium = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Normal),
+    titleLarge = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),  // v0.1.3 lighter
+    titleMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),  // v0.1.3 lighter
+    bodyLarge = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal),  // v0.1.3 lighter
     bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal),
     labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),

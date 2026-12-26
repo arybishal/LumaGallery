@@ -1,6 +1,14 @@
 package com.bishalaryal.lumagallery.ui.elements
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +45,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -289,17 +298,17 @@ fun GlassButton(
     val colors = LocalLumaColors.current
     Row(
         modifier
-            .heightIn(min = 52.dp)
+            .heightIn(min = 44.dp)
             .glassSurface(
                 backdrop, RoundedCornerShape(DesignTokens.Radius.Pill),
                 blurRadius = DesignTokens.Glass.ButtonBlurRadius,
                 lensHeight = DesignTokens.Glass.ButtonLensHeight,
                 lensAmount = DesignTokens.Glass.ButtonLensAmount,
-                surfaceAlpha = if (primary) 0.25f else DesignTokens.Glass.SurfaceAlpha,
+                surfaceAlpha = if (primary) 0.18f else DesignTokens.Glass.SurfaceAlpha,
             )
             .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
             .background(
-                if (primary) colors.accent.copy(alpha = if (enabled) 0.85f else 0.35f)
+                if (primary) colors.accent.copy(alpha = if (enabled) 0.72f else 0.30f)
                 else Color.Transparent,
                 RoundedCornerShape(DesignTokens.Radius.Pill),
             )
@@ -315,7 +324,7 @@ fun GlassButton(
             Spacer(Modifier.width(DesignTokens.Space.Xs))
         }
         Text(
-            text, style = MaterialTheme.typography.titleMedium,
+            text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
             color = if (primary) Color.White else colors.onSurface,
         )
     }
@@ -327,12 +336,13 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
     Row(
         modifier.fillMaxWidth().padding(
             start = DesignTokens.Space.ScreenPadding, end = DesignTokens.Space.ScreenPadding,
-            top = DesignTokens.Space.Lg, bottom = DesignTokens.Space.Sm,
+            top = DesignTokens.Space.Md, bottom = DesignTokens.Space.Xs,
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
-            modifier = Modifier.weight(1f))
+        // v0.1.3 minimalist: small muted group label, not a huge heading.
+        Text(title, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceMuted,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         if (actionLabel != null && onAction != null) {
             Text(
                 actionLabel, style = MaterialTheme.typography.bodyMedium, color = colors.accent,
@@ -359,19 +369,19 @@ fun SettingRow(
             .fillMaxWidth()
             .heightIn(min = DesignTokens.Size.SettingRowMinHeight)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Sm),
+            .padding(horizontal = DesignTokens.Space.Md, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(DesignTokens.Radius.Xs))
-                .background(colors.accent.copy(alpha = 0.14f), RoundedCornerShape(DesignTokens.Radius.Xs)),
+            Modifier.size(30.dp).clip(RoundedCornerShape(DesignTokens.Radius.Xs))
+                .background(colors.accent.copy(alpha = 0.10f), RoundedCornerShape(DesignTokens.Radius.Xs)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(DesignTokens.Space.Sm))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted)
             }
@@ -385,7 +395,7 @@ fun LumaSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, description
     val colors = LocalLumaColors.current
     Switch(
         checked = checked, onCheckedChange = onCheckedChange,
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = Modifier.scale(0.82f).semantics { contentDescription = description },
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = colors.accent,
@@ -570,5 +580,47 @@ fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
             Text("✓", color = Color.White, style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+/**
+ * Dropdown/collapsible section (v0.1.3, Bishal's rule: a section whose
+ * options occupy too much space goes in a dropdown). Tap header to
+ * expand/collapse; chevron rotates; summary shows current value when closed.
+ */
+@Composable
+fun CollapsibleSection(
+    title: String,
+    summary: String? = null,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = DesignTokens.Space.ScreenPadding)
+                .clip(RoundedCornerShape(DesignTokens.Radius.Sm))
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { contentDescription = "$title section, tap to ${if (expanded) "collapse" else "expand"}" }
+                .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                modifier = Modifier.weight(1f))
+            if (!expanded && summary != null) {
+                Text(summary, style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceMuted, maxLines = 1)
+                Spacer(Modifier.width(DesignTokens.Space.Xs))
+            }
+            Icon(
+                Icons.Filled.ExpandMore, contentDescription = null,
+                tint = colors.onSurfaceMuted, modifier = Modifier.size(20.dp)
+                    .rotate(if (expanded) 180f else 0f),
+            )
+        }
+        AnimatedVisibility(visible = expanded) { content() }
     }
 }

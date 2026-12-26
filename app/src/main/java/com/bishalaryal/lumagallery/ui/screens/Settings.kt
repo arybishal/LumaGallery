@@ -28,14 +28,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Screenshot
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PhotoAlbum
-import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Slideshow
@@ -69,7 +73,7 @@ import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
 import com.bishalaryal.lumagallery.ui.elements.LumaSwitch
-import com.bishalaryal.lumagallery.ui.elements.SectionHeader
+import com.bishalaryal.lumagallery.ui.elements.CollapsibleSection
 import com.bishalaryal.lumagallery.ui.elements.SettingRow
 import com.bishalaryal.lumagallery.ui.theme.DesignTokens
 import com.bishalaryal.lumagallery.ui.theme.LocalLumaColors
@@ -106,8 +110,8 @@ fun SettingsScreen(
                         DesignTokens.Space.BottomBarClearance,
                 ),
             ) {
-                item { SectionHeader("Appearance") }
                 item {
+                    CollapsibleSection("Appearance", summary = prefs.themeMode.replaceFirstChar { it.uppercase() } + " · ${prefs.gridColumns} columns", initiallyExpanded = true) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -116,7 +120,7 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Filled.DarkMode)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                                Text("Theme", style = MaterialTheme.typography.bodyLarge,
+                                Text("Theme", style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface)
                             }
                             Spacer(Modifier.height(DesignTokens.Space.Sm))
@@ -131,7 +135,7 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Filled.Palette)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                                Text("Accent color", style = MaterialTheme.typography.bodyLarge,
+                                Text("Accent color", style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface)
                             }
                             Spacer(Modifier.height(DesignTokens.Space.Sm))
@@ -169,20 +173,20 @@ fun SettingsScreen(
                                 IconTile(Icons.Filled.GridView)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
                                 Text("Grid columns: ${prefs.gridColumns}",
-                                    style = MaterialTheme.typography.bodyLarge, color = colors.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
                                     modifier = Modifier.weight(1f))
                             }
                             LumaSlider(
                                 value = prefs.gridColumns.toFloat(),
                                 onValueChange = { prefs.updateColumns(it.toInt()) },
-                                valueRange = 2f..6f,
+                                valueRange = 2f..12f,  // pinch-zoom range (v0.1.3)
                             )
-                        }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("Liquid glass") }
                 item {
+                    CollapsibleSection("Liquid glass", summary = if (prefs.glassEnabled) "On · ${(prefs.glassIntensity*100).toInt()}%" else "Off", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -215,28 +219,28 @@ fun SettingsScreen(
                                 )
                                 Spacer(Modifier.height(DesignTokens.Space.Sm))
                             }
-                        }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("Customize pinned") }
                 item {
+                    CollapsibleSection("Customize pinned", summary = "5 folders", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
                     ) {
                         Column {
-                            PinnedToggle("All photos", prefs.pinnedAll) { prefs.updatePinned("all", it) }
-                            PinnedToggle("Camera", prefs.pinnedCamera) { prefs.updatePinned("camera", it) }
-                            PinnedToggle("Screenshots", prefs.pinnedScreenshots) { prefs.updatePinned("screenshots", it) }
-                            PinnedToggle("Videos", prefs.pinnedVideos) { prefs.updatePinned("videos", it) }
-                            PinnedToggle("Favorites", prefs.pinnedFavorites) { prefs.updatePinned("favorites", it) }
-                        }
+                            PinnedToggle(Icons.Filled.Photo, "All photos", prefs.pinnedAll) { prefs.updatePinned("all", it) }
+                            PinnedToggle(Icons.Filled.CameraAlt, "Camera", prefs.pinnedCamera) { prefs.updatePinned("camera", it) }
+                            PinnedToggle(Icons.Filled.Screenshot, "Screenshots", prefs.pinnedScreenshots) { prefs.updatePinned("screenshots", it) }
+                            PinnedToggle(Icons.Filled.VideoLibrary, "Videos", prefs.pinnedVideos) { prefs.updatePinned("videos", it) }
+                            PinnedToggle(Icons.Filled.Favorite, "Favorites", prefs.pinnedFavorites) { prefs.updatePinned("favorites", it) }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("Library") }
                 item {
+                    CollapsibleSection("Library", summary = "${deviceAlbums.size} folders", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -259,12 +263,12 @@ fun SettingsScreen(
                                 subtitle = "${deviceAlbums.size} folders on this phone",
                                 onClick = onOpenHidden,
                             )
-                        }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("Sharing & slideshow") }
                 item {
+                    CollapsibleSection("Sharing & slideshow", summary = "${prefs.slideshowSeconds}s slideshow", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -298,12 +302,12 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                        }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("App update") }
                 item {
+                    CollapsibleSection("App update", summary = "v$currentVersion", initiallyExpanded = true) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -344,12 +348,12 @@ fun SettingsScreen(
                                     enabled = !updateChecking,
                                 )
                             }
-                        }
+                            }
+                }
                     }
                 }
-
-                item { SectionHeader("About") }
                 item {
+                    CollapsibleSection("About", summary = "v$currentVersion", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
                             .padding(horizontal = DesignTokens.Space.ScreenPadding),
@@ -359,7 +363,7 @@ fun SettingsScreen(
                                 IconTile(Icons.Filled.Info)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
                                 Text("Luma Gallery $currentVersion",
-                                    style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
                             }
                             Spacer(Modifier.height(DesignTokens.Space.Sm))
                             Text(
@@ -374,7 +378,7 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Filled.PrivacyTip)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                                Text("Privacy", style = MaterialTheme.typography.bodyLarge,
+                                Text("Privacy", style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onSurface)
                             }
                             Spacer(Modifier.height(DesignTokens.Space.Xs))
@@ -393,12 +397,17 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceMuted,
                             )
-                        }
+                            }
                     }
                 }
             }
         }
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
+        }
+        Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(colors.background.copy(alpha = 0.72f))
+                .statusBarsPadding(),
+        ) {
             GlassTopBar(
                 backdrop = backdrop, title = "Settings",
                 navigation = { BarIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack) },
@@ -408,9 +417,9 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun PinnedToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun PinnedToggle(icon: ImageVector, label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingRow(
-        Icons.Filled.PinDrop, label,
+        icon, label,
         trailing = { LumaSwitch(checked, onChange, "Show $label in Pinned") },
     )
 }
@@ -421,10 +430,10 @@ private fun PinnedToggle(label: String, checked: Boolean, onChange: (Boolean) ->
 private fun IconTile(icon: ImageVector) {
     val colors = LocalLumaColors.current
     Box(
-        Modifier.size(36.dp).clip(RoundedCornerShape(DesignTokens.Radius.Xs))
-            .background(colors.accent.copy(alpha = 0.14f), RoundedCornerShape(DesignTokens.Radius.Xs)),
+        Modifier.size(30.dp).clip(RoundedCornerShape(DesignTokens.Radius.Xs))
+            .background(colors.accent.copy(alpha = 0.10f), RoundedCornerShape(DesignTokens.Radius.Xs)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
     }
 }

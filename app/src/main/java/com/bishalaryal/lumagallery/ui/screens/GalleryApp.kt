@@ -1,5 +1,6 @@
 package com.bishalaryal.lumagallery.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.Sort
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -9,11 +10,13 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,7 +86,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +113,7 @@ import com.bishalaryal.lumagallery.data.Updater
 import com.bishalaryal.lumagallery.data.dayLabel
 import com.bishalaryal.lumagallery.data.formatDuration
 import com.bishalaryal.lumagallery.ui.elements.BarIconButton
+import com.bishalaryal.lumagallery.ui.elements.CollapsibleSection
 import com.bishalaryal.lumagallery.ui.elements.DurationBadge
 import com.bishalaryal.lumagallery.ui.elements.EmptyState
 import com.bishalaryal.lumagallery.ui.elements.FilterChip
@@ -184,12 +192,38 @@ fun GalleryApp(prefs: Prefs) {
     var loadError by remember { mutableStateOf<String?>(null) }
     var items by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var trashed by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var route by remember { mutableStateOf<Route>(Route.Tabs) }
+    // Back stack (v0.1.3): one Back press = exactly one step back.
+    // Root is Tabs; every navigation pushes, Back pops one entry.
+    // Only Back at the root (Photos tab, nothing selected) exits the app.
+    val backStack = remember { mutableStateListOf<Route>(Route.Tabs) }
+    val route: Route = backStack.last()  // snapshot list read -> recomposes on push/pop
+    fun navigateTo(next: Route) {
+        if (backStack.last() != next) backStack.add(next)
+    }
+    fun goBack() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
     var tab by remember { mutableIntStateOf(0) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
+
+    // Central Back handling, priority order (dialogs/sheets/menus and the
+    // editor's unsaved-changes guard register their own handlers on top):
+    // 1) clear multi-selection, 2) pop one route, 3) non-Photos tab -> Photos,
+    // 4) disabled at root so the system exits the app.
+    BackHandler(
+        enabled = selectedIds.isNotEmpty() || backStack.size > 1 || tab != 0,
+    ) {
+        when {
+            selectedIds.isNotEmpty() &&
+                (route is Route.Tabs || route is Route.AlbumDetail) ->
+                selectedIds = emptySet()
+            backStack.size > 1 -> goBack()
+            tab != 0 -> tab = 0
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -375,7 +409,7 @@ fun GalleryApp(prefs: Prefs) {
                     items.firstOrNull { it.id == id } ?: trashed.firstOrNull { it.id == id }
                 }
                 if (viewerItems.isEmpty()) {
-                    LaunchedEffect(Unit) { route = Route.Tabs }
+                    LaunchedEffect(Unit) { goBack() }
                 } else {
                     ViewerScreen(
                         items = viewerItems,
@@ -383,46 +417,46 @@ fun GalleryApp(prefs: Prefs) {
                         slideshow = r.slideshow,
                         prefs = prefs,
                         actions = actions,
-                        onBack = { route = Route.Tabs },
-                        onEdit = { route = Route.Editor(it.id) },
+                        onBack = { goBack() },
+                        onEdit = { navigateTo(Route.Editor(it.id)) },
                     )
                 }
             }
             is Route.Editor -> {
                 val item = items.firstOrNull { it.id == r.itemId }
                 if (item == null) {
-                    LaunchedEffect(Unit) { route = Route.Tabs }
+                    LaunchedEffect(Unit) { goBack() }
                 } else {
-                    EditorScreen(item, prefs, actions, onBack = { route = Route.Tabs })
+                    EditorScreen(item, prefs, actions, onBack = { goBack() })
                 }
             }
-            is Route.Collage -> CollageScreen(items, prefs, actions, onBack = { route = Route.Tabs })
+            is Route.Collage -> CollageScreen(items, prefs, actions, onBack = { goBack() })
             is Route.FreeUp -> FreeUpScreen(items, prefs, actions,
-                onBack = { route = Route.Tabs },
-                onOpenAlbum = { route = Route.AlbumDetail(it, "Screenshots") })
+                onBack = { goBack() },
+                onOpenAlbum = { navigateTo(Route.AlbumDetail(it, "Screenshots")) })
             is Route.Settings -> SettingsScreen(prefs, actions,
                 deviceAlbums = deviceAlbums,
-                onBack = { route = Route.Tabs },
-                onOpenHidden = { route = Route.AllAlbums },
+                onBack = { goBack() },
+                onOpenHidden = { navigateTo(Route.AllAlbums) },
                 updateChecking = updateChecking,
                 onCheckForUpdates = { checkForUpdatesManually() })
             is Route.Trash -> TrashScreen(trashed, prefs, actions,
-                onBack = { route = Route.Tabs })
+                onBack = { goBack() })
             is Route.AllAlbums -> AllAlbumsScreen(deviceAlbums, prefs, actions,
-                onBack = { route = Route.Tabs },
-                onOpen = { route = Route.AlbumDetail(it.id, it.name) })
+                onBack = { goBack() },
+                onOpen = { navigateTo(Route.AlbumDetail(it.id, it.name)) })
             is Route.AlbumDetail -> {
                 val album = virtualAlbum(r.albumId)
                 AlbumDetailScreen(
                     album = album, prefs = prefs, actions = actions,
                     selectedIds = selectedIds,
                     onSelectionChange = { selectedIds = it },
-                    onBack = { selectedIds = emptySet(); route = Route.Tabs },
+                    onBack = { selectedIds = emptySet(); goBack() },
                     onOpenViewer = { list, index ->
-                        route = Route.Viewer(list.map { it.id }, index)
+                        navigateTo(Route.Viewer(list.map { it.id }, index))
                     },
                     onSlideshow = { list ->
-                        if (list.isNotEmpty()) route = Route.Viewer(list.map { it.id }, 0, true)
+                        if (list.isNotEmpty()) navigateTo(Route.Viewer(list.map { it.id }, 0, true))
                     },
                 )
             }
@@ -450,7 +484,7 @@ fun GalleryApp(prefs: Prefs) {
                         onManageAccess = { requestPermission() },
                         selectedIds = selectedIds,
                         onSelectionChange = { selectedIds = it },
-                        navigate = { route = it },
+                        navigate = { navigateTo(it) },
                     )
                 }
             }
@@ -738,7 +772,7 @@ private fun PhotosTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             item {
-                BarIconButton(Icons.Filled.Sort, "Sort and grid") { sortSheet = true }
+                BarIconButton(Icons.AutoMirrored.Filled.Sort, "Sort and grid") { sortSheet = true }
             }
             items(listOf(
                 "all" to "All", "photos" to "Photos",
@@ -824,16 +858,75 @@ fun TimelineGrid(
     bottomPadding: androidx.compose.ui.unit.Dp = DesignTokens.Space.BottomBarClearance,
 ) {
     val colors = LocalLumaColors.current
-    val grouped = remember(items, groupByDay) {
-        if (!groupByDay) listOf("" to items)
-        else items.groupBy { dayLabel(it.sortTimeMs) }.entries.map { it.key to it.value }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // Pinch-zoom grid (v0.1.3, Samsung Gallery style): pinch out = bigger
+    // photos / fewer columns, pinch in = smaller / more columns (2..12).
+    // Synced with Settings Grid columns via prefs (persisted).
+    var columnsFloat by remember { mutableFloatStateOf(prefs.gridColumns.toFloat()) }
+    var pinching by remember { mutableStateOf(false) }
+    LaunchedEffect(prefs.gridColumns) {
+        if (!pinching) columnsFloat = prefs.gridColumns.toFloat()
+    }
+    val columns = columnsFloat.roundToInt().coerceIn(2, 12)
+    LaunchedEffect(columns) {
+        if (pinching) haptics.performHapticFeedback(
+            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+        )
+    }
+    // Headers adapt to zoom: day groups close, month then year far out.
+    val grouped = remember(items, groupByDay, columns) {
+        when {
+            !groupByDay -> listOf("" to items)
+            columns >= 8 -> items.groupBy { yearLabel(it.sortTimeMs) }
+                .entries.map { it.key to it.value }
+            columns >= 6 -> items.groupBy { monthLabel(it.sortTimeMs) }
+                .entries.map { it.key to it.value }
+            else -> items.groupBy { dayLabel(it.sortTimeMs) }
+                .entries.map { it.key to it.value }
+        }
+    }
+    val indexById = remember(items) { items.mapIndexed { i, it -> it.id to i }.toMap() }
+    // Decode thumbnails near cell size (jitter fix): tiny cells, tiny bitmaps.
+    val thumbPx = when {
+        columns <= 2 -> 640
+        columns <= 4 -> 384
+        columns <= 6 -> 256
+        else -> 192
     }
     LazyVerticalGrid(
-        columns = GridCells.Fixed(prefs.gridColumns),
+        columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(bottom = bottomPadding),
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+            // Two-finger pinch only: single-finger scroll/tap/long-press untouched.
+            awaitPointerEventScope {
+                var lastDistance = 0f
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        val d = (pressed[0].position - pressed[1].position).getDistance()
+                        if (lastDistance > 0f && d > 0f) {
+                            pinching = true
+                            columnsFloat = (columnsFloat * (lastDistance / d))
+                                .coerceIn(2f, 12f)
+                            pressed.forEach { it.consume() }
+                        }
+                        lastDistance = d
+                    } else {
+                        if (pinching) {
+                            // Snap to nearest level and persist to Settings value.
+                            val snapped = columnsFloat.roundToInt().coerceIn(2, 12)
+                            columnsFloat = snapped.toFloat()
+                            prefs.updateColumns(snapped)
+                            pinching = false
+                        }
+                        lastDistance = 0f
+                    }
+                }
+            }
+        },
     ) {
         grouped.forEach { (label, groupItems) ->
             if (label.isNotEmpty()) {
@@ -842,7 +935,7 @@ fun TimelineGrid(
                         label,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.onSurface,
-                        modifier = Modifier.padding(
+                        modifier = Modifier.animateItem().padding(
                             start = DesignTokens.Space.ScreenPadding,
                             top = DesignTokens.Space.Md, bottom = DesignTokens.Space.Xs,
                         ),
@@ -850,9 +943,10 @@ fun TimelineGrid(
                 }
             }
             items(groupItems, key = { it.id }) { item ->
-                val index = items.indexOf(item)
                 MediaCell(
                     item = item,
+                    thumbPx = thumbPx,
+                    modifier = Modifier.animateItem(),
                     selected = item.id in selectedIds,
                     selectionMode = selectedIds.isNotEmpty(),
                     favorite = item.id in prefs.favorites,
@@ -863,7 +957,7 @@ fun TimelineGrid(
                                 else selectedIds + item.id
                             )
                         } else {
-                            onOpen(items, index)
+                            onOpen(items, indexById[item.id] ?: 0)
                         }
                     },
                     onLongClick = { onSelectionChange(selectedIds + item.id) },
@@ -873,10 +967,21 @@ fun TimelineGrid(
     }
 }
 
+private fun yearLabel(ms: Long): String =
+    if (ms <= 0) "Unknown date"
+    else java.util.Calendar.getInstance().apply { timeInMillis = ms }
+        .get(java.util.Calendar.YEAR).toString()
+
+private fun monthLabel(ms: Long): String =
+    if (ms <= 0) "Unknown date"
+    else SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(java.util.Date(ms))
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCell(
     item: MediaItem,
+    thumbPx: Int = 384,
+    modifier: Modifier = Modifier,
     selected: Boolean,
     selectionMode: Boolean,
     favorite: Boolean,
@@ -884,13 +989,13 @@ fun MediaCell(
     onLongClick: () -> Unit,
 ) {
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedCornerShape(DesignTokens.Radius.Thumb))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        MediaThumbnail(item, Modifier.fillMaxSize())
+        MediaThumbnail(item, Modifier.fillMaxSize(), sizePx = thumbPx)
         if (selected) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
         }
@@ -1161,6 +1266,11 @@ private fun SearchTab(
     val colors = LocalLumaColors.current
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
+    // One Back = one step: clear active search before leaving the tab.
+    BackHandler(enabled = query.isNotEmpty() || typeFilter != "all") {
+        query = ""
+        typeFilter = "all"
+    }
 
     val results = remember(items, query, typeFilter) {
         val q = query.trim().lowercase()
@@ -1249,7 +1359,8 @@ private fun MoreTab(
         contentPadding = PaddingValues(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         DesignTokens.Space.TopBarClearance,
-            bottom = DesignTokens.Space.BottomBarClearance,
+            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                DesignTokens.Space.BottomBarClearance,
         ),
     ) {
         item { SectionHeader("Creativity") }
@@ -1269,8 +1380,8 @@ private fun MoreTab(
                 }
             }
         }
-        item { SectionHeader("Library") }
         item {
+            CollapsibleSection("Library", summary = "Favorites · Screenshots · Videos", initiallyExpanded = true) {
             GlassCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
                 Column {
                     SettingRow(Icons.Filled.Favorite, "Favorites",
@@ -1289,6 +1400,7 @@ private fun MoreTab(
                         subtitle = "${prefs.hiddenAlbums.size} hidden",
                         onClick = { navigate(Route.AllAlbums) })
                 }
+            }
             }
         }
         item { SectionHeader("Tools") }
@@ -1496,6 +1608,7 @@ fun TrashScreen(
     val background = colors.background
     val backdrop = rememberLayerBackdrop { drawRect(background); drawContent() }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             Column(Modifier.fillMaxSize()) {

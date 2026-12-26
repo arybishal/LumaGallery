@@ -91,7 +91,7 @@ fun FullPhoto(item: MediaItem, modifier: Modifier = Modifier, contentScale: Cont
     var bitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(item.id) {
         bitmap = withContext(Dispatchers.IO) {
-            MediaRepository.loadBitmap(context, item.uri, 2560)
+            MediaRepository.loadBitmap(context, item.uri, 1920)  // faster viewer open; screen-width class
         }
     }
     val bmp = bitmap

@@ -1,5 +1,6 @@
 package com.bishalaryal.lumagallery.ui.screens
 
+import androidx.activity.compose.BackHandler
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -107,6 +108,7 @@ fun CollageScreen(
     val scope = rememberCoroutineScope()
     val photos = remember(items) { items.filter { !it.isVideo } }
     var selected by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptyList() }
     var columns by remember { mutableIntStateOf(2) }
     var spacing by remember { mutableFloatStateOf(8f) }
     var saving by remember { mutableStateOf(false) }
@@ -301,6 +303,7 @@ fun FreeUpScreen(
     }
     val screenshots = remember(items) { items.filter { it.isScreenshot } }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     var section by remember { mutableStateOf("large") }
 
     val backdrop = rememberLayerBackdrop {

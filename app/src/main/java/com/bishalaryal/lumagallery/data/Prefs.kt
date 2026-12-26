@@ -76,7 +76,7 @@ class Prefs(context: Context) {
     fun updateAccent(v: Int) { accentIndex = v; put { putInt("accent", v) } }
     fun updateGlass(v: Boolean) { glassEnabled = v; put { putBoolean("glass", v) } }
     fun updateGlassIntensity(v: Float) { glassIntensity = v; put { putFloat("glass_intensity", v) } }
-    fun updateColumns(v: Int) { gridColumns = v.coerceIn(2, 6); put { putInt("columns", gridColumns) } }
+    fun updateColumns(v: Int) { gridColumns = v.coerceIn(2, 12); put { putInt("columns", gridColumns) } }
     fun updateSort(v: String) { sortMode = v; put { putString("sort", v) } }
     fun updateFilter(v: String) { filterMode = v; put { putString("filter", v) } }
     fun updateConvertHeif(v: Boolean) { convertHeif = v; put { putBoolean("heif", v) } }

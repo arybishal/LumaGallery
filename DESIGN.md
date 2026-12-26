@@ -353,14 +353,32 @@ results, empty album/trash/free-up, load error (Try again), permission
 screen (Allow access + App settings). Loading: accent progress indicator
 + "Loading your library…".
 
-### 6.24 Settings rows & groups
-SectionHeader + GlassCard group (16dp horizontal margin). Rows per §6.9.
+### 6.24 Settings rows & groups (v0.1.3 minimalist — Bishal's phone feedback)
+Dropdown sections: every Settings group (Appearance, Liquid glass,
+Customize pinned, Library, Sharing & slideshow, App update, About) and
+More → Library is a CollapsibleSection — tap header (bodyMedium SemiBold
+15sp, summary of current value on the right when closed, 20dp chevron
+rotating 180°) to expand/collapse, state remembered in-session
+(rememberSaveable); Appearance + App update start expanded, the rest
+closed. Bishal's rule: a section whose options occupy too much space goes
+in a dropdown. Minimalist scale: SectionHeader is a small muted label
+(labelMedium SemiBold, muted), SettingRow min height 50dp, 30dp icon tile
+(accent alpha 0.10, 17dp icon), row title bodyMedium 15sp, subtitle
+bodySmall, switch scaled 0.82, GlassButton min height 44dp bodyMedium
+Medium with softer primary alpha 0.72. Typography lightened: titleLarge
+18sp SemiBold, titleMedium 15sp Medium, bodyLarge 15sp. Customize pinned
+rows use distinct icons (Photo/CameraAlt/Screenshot/VideoLibrary/Favorite),
+never one repeated pin. Settings top chrome sits on a background-alpha-0.72
+scrim so scrolled headers never collide with the status bar.
+BottomBarClearance 168dp (+ navigation-bar inset on tab lists) so the
+More Tools card fully clears the floating nav at scroll end.
+GlassCard group (16dp horizontal margin). Rows per §6.9.
 Accent picker: 6 equal-weight slots across the card, each a full circle
 min(48dp, slot width) centred in its slot (v0.1.1 overflow fix — fixed
 48dp circles + 12dp gaps needed 348dp and squeezed the 6th circle into an
 oval), selected 3dp OnSurface border + white check, 48dp slot touch target.
 Theme/filter chips per §6.12. In-card label rows (Theme, Accent color,
-Grid columns, Slideshow, About) use the same 36dp icon tile as SettingRow
+Grid columns, Slideshow, About) use the same 30dp icon tile as SettingRow
 §6.9 so icons align (v0.1.1 audit).
 
 ### 6.25 UpdateCard (in-app updater, v0.1.2 — Bishal's standing app-release rule)
@@ -397,6 +415,12 @@ Library, Tools) · Album detail · All albums (hide/unhide) · Viewer ·
 Editor · Collage · Free up space · Recently deleted · Settings.
 UpdateCard dialog overlays any screen when a newer GitHub release is found.
 Navigation: floating GlassBottomBar (4 tabs) + full-screen routes above it.
+Back stack (v0.1.3, Bishal's rule — one Back = exactly one step): explicit
+route stack, Tabs at root, navigation pushes, Back pops one entry (viewer
+returns to its album/grid, editor returns to viewer). Priority: dialogs/
+sheets/menus dismiss first (system), editor unsaved-edits confirm, then
+clear multi-selection / active search, then pop route, then non-Photos tab
+→ Photos, only root Photos Back exits the app.
 
 ## 8. Accessibility & quality rules
 - Touch targets ≥48dp (chips ≥40dp with spacing), icon-only controls have
@@ -410,6 +434,21 @@ Navigation: floating GlassBottomBar (4 tabs) + full-screen routes above it.
   one-time ML Kit model download; photos never leave the phone.
 
 ## Changelog
+- 2026-12-26 — v0.1.3 also: pinch-zoom Photos grid (Samsung reference
+  video): two-finger pinch 2–12 columns, snap+haptic per level, headers
+  day → month (≥6 cols) → year (≥8 cols), synced/persisted with Settings
+  Grid columns (slider range now 2–12); smoothness pass: cell-size
+  thumbnail decode (640/384/256/192px by columns), index map instead of
+  per-cell indexOf, animateItem placement, editor preview pipeline on
+  Dispatchers.Default with 24ms debounce (previous preview retained),
+  viewer bitmap 2560→1920.
+- 2026-12-26 — v0.1.3 (Bishal's phone feedback + standing UX rules): back
+  stack fixed (one Back = one step, editor discard confirm, selection/search
+  clear first, root-only exit); Settings minimalist redesign + dropdown
+  CollapsibleSections (§6.24); distinct pinned icons; BottomBarClearance
+  128→168dp (More Tools behind nav); Settings top scrim vs status-bar
+  collision; typography lightened (titleLarge 18, titleMedium 15 Medium,
+  bodyLarge 15), SettingRowMinHeight 56→50.
 - 2026-12-26 — v0.1.2 in-app updater (Bishal's standing app-release rule):
   UpdateCard element §6.25 (fixed 340×480dp translucent glass dialog,
   swipeable feature pages from release-notes bullets, in-app download with
