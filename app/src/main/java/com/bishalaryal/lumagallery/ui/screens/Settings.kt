@@ -50,6 +50,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.LinearProgressIndicator
+import com.bishalaryal.lumagallery.data.AiModules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -353,6 +366,9 @@ fun SettingsScreen(
                     }
                 }
                 item {
+                    AiModulesSection(actions)
+                }
+                item {
                     CollapsibleSection("About", summary = "v$currentVersion", initiallyExpanded = false) {
                     GlassCard(
                         Modifier.fillMaxWidth()
@@ -435,5 +451,82 @@ private fun IconTile(icon: ImageVector) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
+    }
+}
+
+
+@Composable
+private fun AiModulesSection(actions: Actions) {
+    val colors = LocalLumaColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableStateOf(0) }
+    var downloading by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    CollapsibleSection("AI modules", summary = "Offline models", initiallyExpanded = false) {
+        GlassCard(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = DesignTokens.Space.ScreenPadding),
+        ) {
+            Column(Modifier.padding(vertical = DesignTokens.Space.Xs)) {
+                Text(
+                    "Big AI models download once from GitHub, then work fully offline. " +
+                        "Delete anytime to free space.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted,
+                    modifier = Modifier.padding(horizontal = DesignTokens.Space.Md,
+                        vertical = DesignTokens.Space.Xs),
+                )
+                AiModules.ALL.forEach { module ->
+                    val downloaded = remember(refresh, module.id) {
+                        AiModules.isDownloaded(context, module)
+                    }
+                    SettingRow(
+                        Icons.Filled.AutoAwesome, module.title,
+                        subtitle = module.blurb + " " +
+                            if (downloaded) "Downloaded · offline ready."
+                            else "Not downloaded · ${module.sizeLabel}.",
+                        trailing = {
+                            if (downloading == module.id) {
+                                Text("${(progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.accent)
+                            } else if (downloaded) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete ${module.title}",
+                                    tint = colors.onSurfaceMuted,
+                                    modifier = Modifier.size(22.dp).clickable(role = Role.Button) {
+                                        AiModules.delete(context, module)
+                                        refresh++
+                                        actions.toast("${module.title} deleted")
+                                    })
+                            } else {
+                                Icon(Icons.Filled.Download, contentDescription = "Download ${module.title}",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(22.dp).clickable(role = Role.Button) {
+                                        downloading = module.id; progress = 0f
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) {
+                                                AiModules.download(context, module) { p ->
+                                                    progress = p
+                                                }
+                                            }
+                                            downloading = null; refresh++
+                                            actions.toast(if (ok) "${module.title} ready — works offline now"
+                                                else "Download failed. Check internet and retry.")
+                                        }
+                                    })
+                            }
+                        },
+                    )
+                    if (downloading == module.id) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = colors.accent,
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(horizontal = DesignTokens.Space.Md),
+                        )
+                    }
+                }
+            }
+        }
     }
 }

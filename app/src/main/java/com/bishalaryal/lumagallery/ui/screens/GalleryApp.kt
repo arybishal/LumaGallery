@@ -118,6 +118,7 @@ import com.bishalaryal.lumagallery.ui.elements.DurationBadge
 import com.bishalaryal.lumagallery.ui.elements.EmptyState
 import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.GlassBottomBar
+import com.bishalaryal.lumagallery.ui.elements.GlassPanel
 import com.bishalaryal.lumagallery.ui.elements.GlassButton
 import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
@@ -207,6 +208,9 @@ fun GalleryApp(prefs: Prefs) {
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var glassToast by remember { mutableStateOf<String?>(null) }
+    fun showGlassToast(msg: String) { glassToast = msg }
+    LaunchedEffect(glassToast) { if (glassToast != null) { kotlinx.coroutines.delay(2600); glassToast = null } }
     var updateChecking by remember { mutableStateOf(false) }
 
     // Central Back handling, priority order (dialogs/sheets/menus and the
@@ -279,7 +283,7 @@ fun GalleryApp(prefs: Prefs) {
             try {
                 if (!Updater.hasNetwork(context)) {
                     prefs.updateRecordCheck("No internet connection")
-                    Toast.makeText(context, "No internet connection", Toast.LENGTH_SHORT).show()
+                    showGlassToast("No internet connection")
                     return@launch
                 }
                 val check = withContext(Dispatchers.IO) { Updater.checkForUpdate(context) }
@@ -288,12 +292,12 @@ fun GalleryApp(prefs: Prefs) {
                     pendingUpdate = check.latest
                 } else {
                     prefs.updateRecordCheck("Up to date (${check.currentVersion})")
-                    Toast.makeText(context, "Luma Gallery is up to date (${check.currentVersion})", Toast.LENGTH_SHORT).show()
+                    showGlassToast("Luma Gallery is up to date (${check.currentVersion})")
                 }
             } catch (e: Exception) {
                 val msg = e.message ?: "Update check failed"
                 prefs.updateRecordCheck("Check failed: $msg")
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                showGlassToast(msg)
             } finally {
                 updateChecking = false
             }
@@ -338,7 +342,7 @@ fun GalleryApp(prefs: Prefs) {
                             consentLauncher.launch(IntentSenderRequest.Builder(consent).build())
                         } else {
                             selectedIds = emptySet(); refreshTick++
-                            Toast.makeText(context, "Moved to trash", Toast.LENGTH_SHORT).show()
+                            showGlassToast("Moved to trash")
                         }
                     }
                 }
@@ -378,7 +382,7 @@ fun GalleryApp(prefs: Prefs) {
                     }
                 }
             },
-            toast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+            toast = { msg -> showGlassToast(msg) },
             refresh = { refreshTick++ },
         )
     }
@@ -487,6 +491,18 @@ fun GalleryApp(prefs: Prefs) {
                         navigate = { navigateTo(it) },
                     )
                 }
+            }
+        }
+        glassToast?.let { msg ->
+            GlassPanel(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp, start = DesignTokens.Space.Lg, end = DesignTokens.Space.Lg),
+                shape = RoundedCornerShape(DesignTokens.Radius.Pill),
+            ) {
+                Text(msg, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                    modifier = Modifier.padding(horizontal = DesignTokens.Space.Md,
+                        vertical = DesignTokens.Space.Sm))
             }
         }
         pendingUpdate?.let { info ->
@@ -1307,6 +1323,12 @@ private fun SearchTab(
             },
             singleLine = true,
             shape = RoundedCornerShape(DesignTokens.Radius.Pill),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha),
+                focusedContainerColor = colors.glassSurface.copy(alpha = DesignTokens.Glass.PanelAlpha),
+                unfocusedBorderColor = colors.glassBorder,
+                focusedBorderColor = colors.accent,
+            ),
             modifier = Modifier.fillMaxWidth()
                 .padding(horizontal = DesignTokens.Space.ScreenPadding),
         )

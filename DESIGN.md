@@ -58,6 +58,11 @@ Canonical code files (must always match this document):
 | Token | Value |
 |---|---|
 | SurfaceAlpha (onDrawSurface) | 0.42 |
+| PanelAlpha (editor panels/tab bar) | 0.72 |
+| ChipAlpha (chips, collapsible headers) | 0.58 |
+| DialogAlpha (dialogs/sheets/menus) | 0.90 |
+| CardAlpha (in-content cards) | 0.66 |
+| BarShadow / CardShadow | 12dp / 3dp |
 | FallbackAlpha (plain translucent) | 0.78 |
 | CardAlpha (in-content cards) | 0.66 |
 | BorderAlphaLight / Dark | 0.55 / 0.22 (1dp border) |
@@ -296,17 +301,39 @@ Adjust | Filter | Watermark | Markup. No dead tabs/cards.
   Aspect ratio (Free/Original/1:1/4:5/3:4/4:3/16:9/9:16), Rotate,
   Horizontal (= flip horizontal), Vertical (= flip vertical), Auto
   (= Auto Enhance). No Distortion card (not implemented).
-- AI Edit (on-device only, zero budget, no server): Background Blur +
-  Remove Background FIRST priority via ML Kit Subject Segmentation
-  (unbundled model downloaded by Google Play services; manifest declares
-  subject_segment; first use may need internet; ~200KB APK impact),
-  Auto Enhance (histogram levels/saturation/sharpness), Face Brighten
-  (bundled ML Kit Face Detection, feathered ellipse lift). Blur strength
-  + face amount sliders; compare-hold; undo via history. Limitations:
-  hair/edge fringing possible, multi-subject mask covers all foreground
-  subjects together, model unavailable offline before first download
-  shows an honest error. Future cloud AI with user's own API key is a
-  later phase, NOT in v0.1.1.
+- AI Edit (on-device only, zero budget, no server; v0.2.0 Phase 1+2):
+  dropdown groups (Bishal's rule) Background / Portrait / Enhance /
+  Erase & Select / Document & Text / Creative, one open at a time,
+  panel scrolls (max 300dp) inside the glass editor panel.
+  Background: Blur / Remove / Replace (solid color swatches or picked
+  photo) / Selective Color / Sticker (trim + white outline, PNG save)
+  via ML Kit Subject Segmentation (unbundled) with MediaPipe
+  SelfieSegmenter fallback (bundled 0.25 MB). Portrait: Face Brighten
+  (ML Kit Face Detection, unbundled since v0.2.0), Hair Color
+  (MediaPipe HairSegmenter 0.78 MB, 8 colors + amount), ID Photo
+  (35×45/51×51/33×48 mm center crop, white/blue bg, 4×6 print sheet
+  save). Enhance: Auto Enhance (classical histogram), Low Light
+  (classical gamma/shadow lift — Zero-DCE++ weights are CC BY-NC,
+  excluded on license, never mislabeled), Upscale 4x (Real-ESRGAN
+  general-x4v3 LiteRT bundled 3.5 MB BSD-3, 128px tiles, blend slider,
+  output cap 8192). Erase & Select: Object Eraser brush overlay
+  (classical diffusion fill built in; MI-GAN LiteRT 16.3 MB MIT as
+  downloadable module, Settings → AI modules, SHA-256 verified,
+  offline after), Tap Select (MediaPipe magic_touch 6.2 MB legacy
+  interactive segmenter; cut/blur-rest/color-pop). Document & Text:
+  Copy Text OCR Latin + Devanagari/Nepali (ML Kit unbundled, copy/share
+  dialog), Doc Enhance (classical paper-whiten + sharpen), Scan Doc
+  (ML Kit Document Scanner, saves JPEG pages), Smart Labels (ML Kit
+  Image Labeling unbundled). Creative: Painting/Sketch/Pop/Mosaic Art
+  (classical posterize/saturation — Magenta ONNX omitted because ONNX
+  Runtime adds ~36 MB arm64; MODNet omitted for same reason).
+  Every feature: preview, compare-hold, undo/redo via EditState,
+  Save composites a copy, honest limit line + error toast, background
+  thread. Baked transforms (eraser/upscale/art/low-light/document)
+  recompute in the pipeline at preview and save resolution.
+  arm64-v8a only from v0.2.0 (native AI libs). AI modules section in
+  Settings (§6.24 pattern): download progress, delete, offline-ready
+  state. Future cloud AI with user's own API key is a later phase.
 - Adjust: sub-tabs Tone (Exposure, Brightness, Contrast, Lightness,
   Highlights, Shadows) | Colors (Saturation, Warmth, Tint, Vibrance) |
   Details (Sharpness, Clarity, Vignette, Grain). Tool cards horizontal;
@@ -331,6 +358,23 @@ Adjust | Filter | Watermark | Markup. No dead tabs/cards.
   Arrow badges (no emoji), tap place, drag move, size slider, delete.
   All markup coordinates normalized to the cropped image and composited
   at full resolution on Save.
+
+### 6.20b Glass everywhere (v0.2.0, Bishal's order)
+Real backdrop blur (sibling topology §2 only): floating bottom bar,
+top bars, selection bar, viewer chrome, editor tool panel + tab bar
+(preview is the recorded layer; panel sibling below it). Consistent
+translucent tint (separate windows / inside recorded content, where
+drawBackdrop would self-record): GlassCard (CardAlpha + glass border
++ CardShadow), filter chips + collapsible headers (ChipAlpha pill),
+search field container (ChipAlpha/PanelAlpha), dialogs/sheets/menus
+(DialogAlpha via color scheme surface containers), update card
+(FallbackAlpha), glass toast pill (PanelAlpha, replaces Android
+Toast), ToolCards (ChipAlpha). One token set in DesignTokens.Glass;
+glass off switch removes backdrop blur and raises tint alpha to
+near-opaque; intensity scales blur/lens. Performance: at most two
+real-blur surfaces per screen (bar + panel), never per-thumbnail,
+never blur huge scrolling areas. Fallback <API31 plain translucent,
+lens <API33 off — unchanged.
 
 ### 6.21 Collage
 Pick grid (MediaCells, selection badges, max 6), live preview (white
@@ -434,6 +478,12 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   one-time ML Kit model download; photos never leave the phone.
 
 ## Changelog
+- 2026-12-26 — v0.2.0 mega release (Bishal: all features, one release):
+  AI Edit Phase 1+2 (§6.20 dropdown groups, models/licenses/sizes and
+  honest omissions documented there), Settings AI modules, glass
+  everywhere (§6.20b tokens Panel/Chip/DialogAlpha + shadows, editor
+  panel real blur, glass toast, dialog tint), arm64-only, face
+  detection unbundled. Includes v0.1.3 base below.
 - 2026-12-26 — v0.1.3 also: pinch-zoom Photos grid (Samsung reference
   video): two-finger pinch 2–12 columns, snap+haptic per level, headers
   day → month (≥6 cols) → year (≥8 cols), synced/persisted with Settings

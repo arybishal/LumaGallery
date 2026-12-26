@@ -23,8 +23,11 @@ android {
         applicationId = "com.bishalaryal.lumagallery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.2.0"
+        // arm64 only: MediaPipe/LiteRT native libs would otherwise bloat the
+        // APK with 4 ABIs. Bishal's phone + modern Android phones are arm64.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -59,6 +62,7 @@ android {
     }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     buildFeatures { compose = true }
+    androidResources { noCompress += "tflite" }
     lint { checkReleaseBuilds = false }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -86,5 +90,15 @@ dependencies {
     // ML Kit on-device AI (AI Edit): subject segmentation (unbundled model
     // via Play services, auto-download declared in manifest) + face detection.
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
-    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
+    // ML Kit unbundled (models via Play services, tiny APK impact):
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.2")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
+    // MediaPipe segmentation (selfie/hair/tap-select; models in assets).
+    // 1.2.3 = last line supporting minSdk 26 (1.3+ needs 28).
+    implementation("com.google.mediapipe:tasks-vision:1.2.3")
+    // LiteRT for Real-ESRGAN upscale + MI-GAN eraser module (CPU interpreter).
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
 }

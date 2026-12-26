@@ -69,6 +69,13 @@ object DesignTokens {
         const val SurfaceAlpha = 0.42f        // onDrawSurface rect alpha (light/dark)
         const val FallbackAlpha = 0.78f       // plain translucent fallback alpha
         const val CardAlpha = 0.66f           // in-content translucent cards (no backdrop)
+        // v0.2.0 glass-everywhere pass (Bishal): one token set for every surface.
+        const val PanelAlpha = 0.72f          // editor tool panels / tab bar tint
+        const val ChipAlpha = 0.58f           // filter chips, collapsible headers
+        const val DialogAlpha = 0.90f         // dialogs/sheets/menus (separate windows)
+        const val HighlightAlpha = 0.35f      // top edge highlight on glass
+        val BarShadow = 12.dp                 // floating bars
+        val CardShadow = 3.dp                 // in-content cards (subtle)
         const val BorderAlphaLight = 0.55f
         const val BorderAlphaDark = 0.22f
         val BlurRadius = 10.dp                // scaled by user intensity 0.5..1.5
@@ -199,12 +206,18 @@ fun LumaTheme(
     }
     val colors = lumaColors(dark, accent)
     val scheme = if (dark) darkColorScheme(
-        primary = accent, background = colors.background, surface = colors.surface,
+        primary = accent, background = colors.background,
+        surface = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainer = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerHigh = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         onBackground = colors.onSurface, onSurface = colors.onSurface,
         onSurfaceVariant = colors.onSurfaceMuted, outline = colors.outline,
         error = colors.danger,
     ) else lightColorScheme(
-        primary = accent, background = colors.background, surface = colors.surface,
+        primary = accent, background = colors.background,
+        surface = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainer = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerHigh = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         onBackground = colors.onSurface, onSurface = colors.onSurface,
         onSurfaceVariant = colors.onSurfaceMuted, outline = colors.outline,
         error = colors.danger,

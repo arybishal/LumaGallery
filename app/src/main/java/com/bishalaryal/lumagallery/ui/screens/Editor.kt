@@ -80,6 +80,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Thermostat
@@ -124,13 +125,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.bishalaryal.lumagallery.data.AiModules
 import com.bishalaryal.lumagallery.data.MediaItem
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import com.bishalaryal.lumagallery.data.MediaRepository
 import com.bishalaryal.lumagallery.data.Prefs
 import com.bishalaryal.lumagallery.data.formatSize
 import com.bishalaryal.lumagallery.ui.elements.BarIconButton
 import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
+import com.bishalaryal.lumagallery.ui.elements.GlassPanel
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.bishalaryal.lumagallery.ui.theme.DesignTokens
 import com.bishalaryal.lumagallery.ui.theme.LocalLumaColors
 import kotlinx.coroutines.Dispatchers
@@ -191,9 +199,19 @@ private data class EditState(
     val frameAccent: Int = 0xFF0A84FF.toInt(), // set from app accent when chosen
     val strokes: List<MarkupStroke> = emptyList(),
     val objects: List<MarkupObject> = emptyList(),
-    val aiMode: String = "None", // None | Blur | Remove
+    val aiMode: String = "None", // None|Blur|Remove|Replace|Selective|Sticker|IdPhoto|TapBlur|TapRemove|TapColor
     val aiIntensity: Float = 0.7f,
     val faceBrighten: Float = 0f, // 0..1
+    val bgColor: Int = 0xFFFFFFFF.toInt(), // background replace / ID photo color
+    val bgPhoto: Boolean = false, // replace background with a picked photo
+    val hairColor: Int = 0xFF7B3F00.toInt(),
+    val hairAmount: Float = 0f, // 0..1, 0 = off
+    // Baked whole-image AI (recomputed in pipeline at preview/save resolution):
+    val aiKind: String = "None", // None|Eraser|Upscale|Art|LowLight|Document
+    val aiParam: Float = 0.8f, // blend/strength 0..1
+    val aiStyle: String = "Painting",
+    val eraserStrokes: List<MarkupStroke> = emptyList(),
+    val idSize: String = "35x45", // ID photo preset mm
 ) {
     fun adj(tool: String): Float = adjust[tool] ?: 0f
     fun withAdj(tool: String, v: Float): EditState = copy(adjust = adjust + (tool to v))
@@ -545,15 +563,42 @@ private fun maskAt(mask: SubjectMask, nx: Float, ny: Float): Float {
     return mask.values[y * mask.width + x]
 }
 
-private fun applySubjectAi(bmp: Bitmap, mask: SubjectMask, mode: String, intensity: Float): Bitmap {
+private fun applySubjectAi(bmp: Bitmap, mask: SubjectMask, mode: String, intensity: Float, bgColor: Int = 0xFFFFFFFF.toInt(), bgBitmap: Bitmap? = null): Bitmap {
     val w = bmp.width; val h = bmp.height
     val pixels = IntArray(w * h); bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-    if (mode == "Remove") {
+    if (mode == "Remove" || mode == "Sticker" || mode == "TapRemove") {
         for (y in 0 until h) for (x in 0 until w) {
             val conf = maskAt(mask, x.toFloat() / w, y.toFloat() / h)
             val alpha = (conf.coerceIn(0f, 1f) * 255).roundToInt()
             val i = y * w + x
             pixels[i] = (alpha shl 24) or (pixels[i] and 0x00ffffff)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+    if (mode == "Replace" || mode == "IdPhoto" || mode == "Selective" || mode == "TapColor") {
+        val bgScaled = bgBitmap?.let { Bitmap.createScaledBitmap(it, w, h, true) }
+        val bgPixels = bgScaled?.let { val a = IntArray(w * h); it.getPixels(a, 0, w, 0, 0, w, h); a }
+        for (y in 0 until h) for (x in 0 until w) {
+            val conf = maskAt(mask, x.toFloat() / w, y.toFloat() / h)
+            val fg = ((conf - 0.35f) / 0.3f).coerceIn(0f, 1f)
+            val i = y * w + x
+            val fgP = pixels[i]
+            val bgP = when {
+                mode == "Selective" || mode == "TapColor" -> {
+                    val r = (fgP shr 16) and 0xff; val g = (fgP shr 8) and 0xff; val b = fgP and 0xff
+                    val lum = (0.299f * r + 0.587f * g + 0.114f * b).roundToInt()
+                    (0xff shl 24) or (lum shl 16) or (lum shl 8) or lum
+                }
+                bgPixels != null -> bgPixels[i]
+                else -> bgColor
+            }
+            fun mix(shift: Int): Int {
+                val a = (fgP shr shift) and 0xff; val b = (bgP shr shift) and 0xff
+                return (b + (a - b) * fg).roundToInt().coerceIn(0, 255)
+            }
+            pixels[i] = (0xff shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
@@ -579,6 +624,58 @@ private fun applySubjectAi(bmp: Bitmap, mask: SubjectMask, mode: String, intensi
     }
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
+}
+
+/** Recolor hair mask area toward target color, keeping luminance detail. */
+private fun applyHairColor(bmp: Bitmap, mask: SubjectMask, color: Int, amount: Float): Bitmap {
+    val w = bmp.width; val h = bmp.height
+    val pixels = IntArray(w * h); bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    val tr = (color shr 16) and 0xff; val tg = (color shr 8) and 0xff; val tb = color and 0xff
+    for (y in 0 until h) for (x in 0 until w) {
+        val conf = maskAt(mask, x.toFloat() / w, y.toFloat() / h)
+        val a = ((conf - 0.3f) / 0.4f).coerceIn(0f, 1f) * amount
+        if (a <= 0f) continue
+        val i = y * w + x; val p = pixels[i]
+        val r = (p shr 16) and 0xff; val g = (p shr 8) and 0xff; val b = p and 0xff
+        val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 128f
+        fun mix(v: Int, t: Int): Int =
+            (v + ((t * lum).coerceIn(0f, 255f) - v) * a).roundToInt().coerceIn(0, 255)
+        pixels[i] = (p and -0x1000000) or (mix(r, tr) shl 16) or (mix(g, tg) shl 8) or mix(b, tb)
+    }
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
+}
+
+/** Trim transparent borders; optional white sticker outline. */
+private fun trimTransparent(bmp: Bitmap, outline: Boolean): Bitmap {
+    val w = bmp.width; val h = bmp.height
+    val pixels = IntArray(w * h); bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    var minX = w; var minY = h; var maxX = -1; var maxY = -1
+    for (y in 0 until h) for (x in 0 until w) {
+        if (((pixels[y * w + x] ushr 24) and 0xff) > 12) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x
+            if (y < minY) minY = y; if (y > maxY) maxY = y
+        }
+    }
+    if (maxX < 0) return bmp
+    val pad = if (outline) max(6, w / 90) else 2
+    minX = (minX - pad).coerceAtLeast(0); minY = (minY - pad).coerceAtLeast(0)
+    maxX = (maxX + pad).coerceAtMost(w - 1); maxY = (maxY + pad).coerceAtMost(h - 1)
+    val cropped = Bitmap.createBitmap(bmp, minX, minY, maxX - minX + 1, maxY - minY + 1)
+    if (!outline) return cropped
+    val out = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val whitePaint = Paint().apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(
+            android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+    }
+    val step = max(2, pad / 2)
+    for (dy in -pad..pad step step) for (dx in -pad..pad step step) {
+        if (dx != 0 || dy != 0) canvas.drawBitmap(cropped, dx.toFloat(), dy.toFloat(), whitePaint)
+    }
+    canvas.drawBitmap(cropped, 0f, 0f, null)
     return out
 }
 
@@ -654,6 +751,9 @@ private fun autoEnhanceAdjustments(bmp: Bitmap): Map<String, Float> {
 private fun applyPipeline(
     source: Bitmap, state: EditState, applyCrop: Boolean,
     mask: SubjectMask? = null, faces: List<FloatArray> = emptyList(),
+    bgBitmap: Bitmap? = null, hairMask: SubjectMask? = null,
+    tapMask: SubjectMask? = null,
+    context: android.content.Context? = null,
 ): Bitmap {
     // 1) flip + rotate90 + straighten
     var bmp = source
@@ -681,12 +781,23 @@ private fun applyPipeline(
     val cw = ((state.cropR - state.cropL) * bmp.width).roundToInt().coerceIn(1, bmp.width - x)
     val ch = ((state.cropB - state.cropT) * bmp.height).roundToInt().coerceIn(1, bmp.height - y)
     bmp = Bitmap.createBitmap(bmp, x, y, cw, ch)
-    // 4b) AI: background blur / remove (ML Kit subject mask) + face brighten
-    if (mask != null && state.aiMode != "None") {
-        bmp = applySubjectAi(bmp, mask, state.aiMode, state.aiIntensity)
+    // 4b) AI: subject-mask modes + hair + face brighten + baked whole-image AI
+    val activeMask = if (state.aiMode.startsWith("Tap")) tapMask else mask
+    if (activeMask != null && state.aiMode != "None") {
+        bmp = applySubjectAi(bmp, activeMask, state.aiMode, state.aiIntensity,
+            bgColor = state.bgColor,
+            bgBitmap = if (state.bgPhoto) bgBitmap else null)
+        if (state.aiMode == "Sticker") bmp = trimTransparent(bmp, outline = true)
+    }
+    if (hairMask != null && state.hairAmount > 0f) {
+        bmp = applyHairColor(bmp, hairMask, state.hairColor, state.hairAmount)
     }
     if (faces.isNotEmpty() && state.faceBrighten > 0f) {
         bmp = applyFaceBrighten(bmp, faces, state.faceBrighten)
+    }
+    if (context != null && state.aiKind != "None") {
+        bmp = AiModels.applyBaked(context, bmp, state.aiKind, state.aiParam,
+            state.aiStyle, state.eraserStrokes.map { it.points to it.width })
     }
     // 5) markup: mosaic first, then pen strokes, then objects
     val mosaicStrokes = state.strokes.filter { it.kind == "mosaic" }
@@ -814,6 +925,14 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     val context = LocalContext.current
     val colors = LocalLumaColors.current
     val scope = rememberCoroutineScope()
+    // Glass-everywhere (v0.2.0): preview is the recorded layer; tool panel +
+    // tab bar are siblings BELOW it drawing real backdrop blur. The panel is
+    // never inside the recorded layer (Cine Portrait crash lesson).
+    val editorBg = colors.viewerBackground
+    val editorBackdrop = rememberLayerBackdrop {
+        drawRect(editorBg)
+        drawContent()
+    }
     var source by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var state by remember(item.id) { mutableStateOf(EditState()) }
     var past by remember(item.id) { mutableStateOf<List<EditState>>(emptyList()) }
@@ -821,6 +940,12 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     var lastCommitted by remember(item.id) { mutableStateOf(EditState()) }
     var tab by remember { mutableIntStateOf(0) } // 0 crop 1 AI edit 2 adjust 3 filter 4 watermark 5 markup
     var subjectMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
+    var hairMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
+    var tapMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
+    var bgBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    var aiTool by remember { mutableStateOf("None") } // None|Eraser|TapSelect
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var moduleTick by remember { mutableIntStateOf(0) }
     var faceBoxes by remember(item.id) { mutableStateOf<List<FloatArray>>(emptyList()) }
     var aiBusy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -870,8 +995,9 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
                 val out = applyPipeline(src, state, applyCrop = true,
-                    mask = subjectMask, faces = faceBoxes)
-                if (state.aiMode == "Remove") {
+                    mask = subjectMask, faces = faceBoxes, bgBitmap = bgBitmap,
+                    hairMask = hairMask, tapMask = tapMask, context = context)
+                if (state.aiMode in listOf("Remove", "Sticker", "TapRemove")) {
                     MediaRepository.saveBitmapCopyPng(context, out, "LumaEdit")
                 } else {
                     MediaRepository.saveBitmapCopy(context, out, "LumaEdit")
@@ -879,7 +1005,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
             saving = false
             if (uri != null) {
-                actions.toast(if (state.aiMode == "Remove") "Saved PNG copy to Pictures/Luma Gallery" else "Saved copy to Pictures/Luma Gallery")
+                actions.toast(if (state.aiMode in listOf("Remove", "Sticker", "TapRemove")) "Saved PNG copy to Pictures/Luma Gallery" else "Saved copy to Pictures/Luma Gallery")
                 actions.refresh()
                 onBack()
             } else {
@@ -887,6 +1013,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
         }
     }
+
 
     LaunchedEffect(item.id) {
         source = withContext(Dispatchers.IO) {
@@ -905,15 +1032,237 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
         }
     }
+    // ---- AI Edit helpers (v0.2.0) ----
+    suspend fun aiBaseBitmap(): Bitmap? {
+        val base = previewSource ?: return null
+        return withContext(Dispatchers.Default) {
+            applyPipeline(base, state.copy(
+                aiMode = "None", faceBrighten = 0f, hairAmount = 0f, aiKind = "None"),
+                applyCrop = true, context = context)
+        }
+    }
+    fun runSubjectAi(mode: String) {
+        if (previewSource == null || aiBusy) return
+        aiBusy = true
+        scope.launch {
+            try {
+                val baseBmp = aiBaseBitmap() ?: throw IllegalStateException("no photo")
+                val cutoutModule = AiModules.ALL.firstOrNull { it.id == "modnet-cutout" }
+                val mask = withContext(Dispatchers.Default) {
+                    val modnet = if (cutoutModule != null &&
+                        AiModules.isDownloaded(context, cutoutModule) &&
+                        mode in listOf("Remove", "Sticker", "Replace", "IdPhoto")) {
+                        AiInference.modnetMask(context, baseBmp)
+                    } else null
+                    modnet
+                } ?: try {
+                    segmentSubject(baseBmp)
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Default) { AiInference.selfieMask(context, baseBmp) }
+                        ?: throw e
+                }
+                subjectMask = mask
+                var next = state.copy(aiMode = mode)
+                if (mode == "IdPhoto") {
+                    // Center-crop to ID ratio (35x45 default) around upper-center.
+                    val ratio = 35f / 45f
+                    val imgRatio = baseBmp.width.toFloat() / baseBmp.height
+                    next = if (imgRatio > ratio) {
+                        val wFrac = ratio / imgRatio
+                        next.copy(cropL = (1f - wFrac) / 2f, cropR = (1f + wFrac) / 2f,
+                            cropT = 0f, cropB = 1f, bgColor = 0xFFFFFFFF.toInt(), bgPhoto = false)
+                    } else {
+                        val hFrac = imgRatio / ratio
+                        next.copy(cropL = 0f, cropR = 1f,
+                            cropT = 0f, cropB = hFrac.coerceAtMost(1f),
+                            bgColor = 0xFFFFFFFF.toInt(), bgPhoto = false)
+                    }
+                    subjectMask = null // mask was for old crop; re-segment next apply
+                    // Re-segment cropped base so mask aligns with ID crop.
+                    val cropped = withContext(Dispatchers.Default) {
+                        applyPipeline(previewSource!!, next.copy(aiMode = "None"),
+                            applyCrop = true, context = context)
+                    }
+                    subjectMask = try { segmentSubject(cropped) } catch (e: Exception) { mask }
+                }
+                update(next)
+                actions.toast(when (mode) {
+                    "Blur" -> "Background blur applied"
+                    "Remove" -> "Background removed — Save writes a PNG"
+                    "Replace" -> "Background replaced — pick a color or photo below"
+                    "Selective" -> "Selective color applied"
+                    "Sticker" -> "Sticker cutout ready — Save writes a PNG"
+                    "IdPhoto" -> "ID photo ready — pick size/background, or save print sheet"
+                    else -> "AI applied"
+                })
+            } catch (e: Exception) {
+                actions.toast("AI could not find a subject. " +
+                    "First use downloads the model — check internet and retry.")
+            }
+            aiBusy = false
+        }
+    }
+    fun runHairColor(color: Int) {
+        if (previewSource == null || aiBusy) return
+        aiBusy = true
+        scope.launch {
+            try {
+                if (hairMask == null) {
+                    val baseBmp = aiBaseBitmap() ?: throw IllegalStateException("no photo")
+                    hairMask = withContext(Dispatchers.Default) {
+                        AiInference.hairMask(context, baseBmp)
+                    }
+                }
+                if (hairMask == null) {
+                    actions.toast("Hair not found in this photo")
+                } else {
+                    update(state.copy(hairColor = color,
+                        hairAmount = if (state.hairAmount > 0f) state.hairAmount else 0.8f))
+                    actions.toast("Hair color applied")
+                }
+            } catch (e: Exception) {
+                actions.toast("Hair color failed. Try a clear portrait photo.")
+            }
+            aiBusy = false
+        }
+    }
+    fun runTapSelect(nx: Float, ny: Float) {
+        if (previewSource == null || aiBusy) return
+        aiBusy = true
+        scope.launch {
+            try {
+                val baseBmp = aiBaseBitmap() ?: throw IllegalStateException("no photo")
+                val mask = withContext(Dispatchers.Default) {
+                    AiInference.tapMask(context, baseBmp, nx, ny)
+                } ?: try { segmentSubject(baseBmp) } catch (e: Exception) { null }
+                if (mask == null) {
+                    actions.toast("Could not select that object. Try tapping its center.")
+                } else {
+                    tapMask = mask
+                    if (!state.aiMode.startsWith("Tap")) {
+                        update(state.copy(aiMode = "TapRemove"))
+                    }
+                    actions.toast("Object selected — Cut out / Blur rest / Color pop below")
+                }
+            } catch (e: Exception) {
+                actions.toast("Tap select failed. Try again.")
+            }
+            aiBusy = false
+        }
+    }
+    val bgPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                bgBitmap = withContext(Dispatchers.IO) {
+                    MediaRepository.loadBitmap(context, uri, 1600)
+                }
+                if (bgBitmap != null) {
+                    update(state.copy(aiMode = "Replace", bgPhoto = true))
+                    actions.toast("Photo background applied")
+                } else actions.toast("Could not load that photo")
+            }
+        }
+    }
+    val docScanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val uris = AiExtras.parseDocScan(result.resultCode, result.data)
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                var saved = 0
+                withContext(Dispatchers.IO) {
+                    for (uri in uris) {
+                        val bmp = MediaRepository.loadBitmap(context, uri, 3000)
+                        if (bmp != null &&
+                            MediaRepository.saveBitmapCopy(context, bmp, "LumaScan") != null) saved++
+                    }
+                }
+                if (saved > 0) {
+                    actions.toast("Saved $saved scanned page(s) to Pictures/Luma Gallery")
+                    actions.refresh()
+                } else actions.toast("Scan finished but saving failed")
+            }
+        }
+    }
+    fun runOcr() {
+        if (previewSource == null || aiBusy) return
+        aiBusy = true
+        scope.launch {
+            try {
+                val baseBmp = aiBaseBitmap() ?: throw IllegalStateException("no photo")
+                val text = AiExtras.ocr(context, baseBmp)
+                if (text.isNullOrBlank()) {
+                    actions.toast("No text found. First use downloads the text model — check internet.")
+                } else ocrText = text
+            } catch (e: Exception) {
+                actions.toast("Text reading failed. Check internet for first model download.")
+            }
+            aiBusy = false
+        }
+    }
+    fun saveIdPrintSheet() {
+        val src = source ?: return
+        if (saving) return
+        saving = true
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                val single = applyPipeline(src, state, applyCrop = true,
+                    mask = subjectMask, faces = faceBoxes, bgBitmap = bgBitmap,
+                    hairMask = hairMask, tapMask = tapMask, context = context)
+                // 4x6 inch sheet at 300 dpi with ID-size copies + cut guides.
+                val (mmW, mmH) = when (state.idSize) {
+                    "51x51" -> 51 to 51; "33x48" -> 33 to 48; else -> 35 to 45
+                }
+                val copyW = (mmW / 25.4f * 300).roundToInt()
+                val copyH = (mmH / 25.4f * 300).roundToInt()
+                val sheet = Bitmap.createBitmap(1800, 1200, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(sheet)
+                canvas.drawColor(android.graphics.Color.WHITE)
+                val cols = (1800 / (copyW + 24)).coerceAtLeast(1)
+                val rows = (1200 / (copyH + 24)).coerceAtLeast(1)
+                val guide = Paint().apply {
+                    color = android.graphics.Color.LTGRAY; style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                }
+                for (r in 0 until rows) for (c in 0 until cols) {
+                    val left = 24f + c * (copyW + 24)
+                    val top = 24f + r * (copyH + 24)
+                    canvas.drawBitmap(single, null,
+                        RectF(left, top, left + copyW, top + copyH),
+                        Paint().apply { isFilterBitmap = true })
+                    canvas.drawRect(left, top, left + copyW, top + copyH, guide)
+                }
+                MediaRepository.saveBitmapCopy(context, sheet, "LumaIdSheet")
+            }
+            saving = false
+            if (uri != null) {
+                actions.toast("Print sheet saved to Pictures/Luma Gallery")
+                actions.refresh()
+            } else actions.toast("Could not save print sheet")
+        }
+    }
+    fun downloadModule(id: String) {
+        val module = AiModules.ALL.firstOrNull { it.id == id } ?: return
+        if (aiBusy) return
+        aiBusy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { AiModules.download(context, module) { } }
+            aiBusy = false; moduleTick++
+            actions.toast(if (ok) "${module.title} ready — works offline now"
+                else "Download failed. Check internet and retry.")
+        }
+    }
+
     // Jitter fix (v0.1.3): heavy bitmap pipeline off the main thread,
     // debounced; previous preview stays on screen while the new one renders.
     var preview by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(previewSource, state, tab, subjectMask, faceBoxes) {
+    LaunchedEffect(previewSource, state, tab, subjectMask, faceBoxes, bgBitmap, hairMask, tapMask) {
         val src = previewSource ?: run { preview = null; return@LaunchedEffect }
         kotlinx.coroutines.delay(24)
         preview = withContext(Dispatchers.Default) {
             applyPipeline(src, state, applyCrop = tab != 0,
-                mask = subjectMask, faces = faceBoxes)
+                mask = subjectMask, faces = faceBoxes, bgBitmap = bgBitmap,
+                hairMask = hairMask, tapMask = tapMask, context = context)
         }
     }
     val displayBitmap = if (comparing) previewSource else preview
@@ -979,6 +1328,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         // Preview (one surface)
         Box(
             Modifier.fillMaxWidth().weight(1f)
+                .layerBackdrop(editorBackdrop)
                 .padding(horizontal = DesignTokens.Space.Md),
             contentAlignment = Alignment.Center,
         ) {
@@ -996,6 +1346,17 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             } else {
                 Image(bitmap = bmp.asImageBitmap(), contentDescription = "Edited photo preview",
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (tab == 1 && aiTool != "None" && !comparing) {
+                    AiTouchOverlay(bmp, aiTool,
+                        onTap = { nx, ny -> runTapSelect(nx, ny) },
+                        onEraserStroke = { points ->
+                            update(state.copy(
+                                aiKind = "Eraser",
+                                eraserStrokes = state.eraserStrokes +
+                                    MarkupStroke(points, 0, 0.09f, "eraser")))
+                            actions.toast("Erasing… preview updates in a moment")
+                        })
+                }
             }
         }
 
@@ -1021,65 +1382,83 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
         }
 
-        // Tab panels
+        // Tab panels + tab bar on one floating glass panel (real blur of preview)
+        GlassPanel(
+            backdrop = editorBackdrop,
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = DesignTokens.Space.Sm)
+                .padding(bottom = DesignTokens.Space.Sm),
+        ) {
+        Column {
         when (tab) {
             0 -> CropPanel(state, previewSource, ::update, { commit() }, ::resetAll)
             1 -> AiPanel(
-                state = state, busy = aiBusy,
+                state = state, busy = aiBusy, aiTool = aiTool,
+                eraserModuleReady = remember(moduleTick) {
+                    AiModules.ALL.firstOrNull { it.id == "migan-eraser" }
+                        ?.let { AiModules.isDownloaded(context, it) } == true
+                },
+cutoutModuleReady = false,
                 onAutoEnhance = {
                     previewSource?.let { bmp ->
                         update(state.copy(adjust = state.adjust + autoEnhanceAdjustments(bmp)))
                         actions.toast("Auto Enhance applied")
                     }
                 },
-                onSubjectAi = { mode ->
-                    val base = previewSource
-                    if (base == null || aiBusy) return@AiPanel
-                    aiBusy = true
-                    scope.launch {
-                        try {
-                            // Segment the current cropped/edited base so the mask aligns.
-                            val baseBmp = withContext(Dispatchers.Default) {
-                                applyPipeline(base, state.copy(aiMode = "None", faceBrighten = 0f),
-                                    applyCrop = true)
-                            }
-                            val mask = segmentSubject(baseBmp)
-                            subjectMask = mask
-                            update(state.copy(aiMode = mode))
-                            actions.toast(
-                                if (mode == "Blur") "Background blur applied"
-                                else "Background removed — Save writes a PNG")
-                        } catch (e: Exception) {
-                            actions.toast("AI could not find a subject. " +
-                                "First use downloads the model — check internet and retry.")
-                        }
-                        aiBusy = false
-                    }
-                },
+                onSubjectAi = { mode -> runSubjectAi(mode) },
                 onFaceBrighten = {
                     val base = previewSource
-                    if (base == null || aiBusy) return@AiPanel
-                    aiBusy = true
-                    scope.launch {
-                        try {
-                            val baseBmp = withContext(Dispatchers.Default) {
-                                applyPipeline(base, state.copy(aiMode = "None", faceBrighten = 0f),
-                                    applyCrop = true)
+                    if (base != null && !aiBusy) {
+                        aiBusy = true
+                        scope.launch {
+                            try {
+                                val baseBmp = aiBaseBitmap()
+                                    ?: throw IllegalStateException("no photo")
+                                val faces = detectFaces(baseBmp)
+                                if (faces.isEmpty()) {
+                                    actions.toast("No face found in this photo")
+                                } else {
+                                    faceBoxes = faces
+                                    update(state.copy(faceBrighten = 0.7f))
+                                    actions.toast("Face brighten applied (${faces.size} face)")
+                                }
+                            } catch (e: Exception) {
+                                actions.toast("Face detection failed. Try again.")
                             }
-                            val faces = detectFaces(baseBmp)
-                            if (faces.isEmpty()) {
-                                actions.toast("No face found in this photo")
-                            } else {
-                                faceBoxes = faces
-                                update(state.copy(faceBrighten = 0.7f))
-                                actions.toast("Face brighten applied (${faces.size} face)")
-                            }
-                        } catch (e: Exception) {
-                            actions.toast("Face detection failed. Try again.")
+                            aiBusy = false
                         }
-                        aiBusy = false
                     }
                 },
+                onHairColor = { color -> runHairColor(color) },
+                onPickBgPhoto = {
+                    bgPhotoPicker.launch(PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                onOcr = { runOcr() },
+                onLabels = {
+                    if (previewSource != null && !aiBusy) {
+                        aiBusy = true
+                        scope.launch {
+                            val baseBmp = aiBaseBitmap()
+                            val labels = if (baseBmp == null) emptyList()
+                                else AiExtras.labels(context, baseBmp)
+                            aiBusy = false
+                            if (labels.isEmpty()) {
+                                actions.toast("No labels found. First use downloads the model.")
+                            } else ocrText = "Smart labels:\n" + labels.joinToString("\n")
+                        }
+                    }
+                },
+                onDocScan = {
+                    AiExtras.startDocScan(context,
+                        onReady = { request -> docScanLauncher.launch(request) },
+                        onError = {
+                            actions.toast("Document scanner unavailable — needs Google Play services")
+                        })
+                },
+                onIdPrintSheet = { saveIdPrintSheet() },
+                onAiTool = { tool -> aiTool = tool },
+                onDownloadModule = { id -> downloadModule(id) },
                 update = ::update, commit = { commit() },
             )
             2 -> AdjustPanel(state, ::update, { commit() })
@@ -1112,8 +1491,42 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                 )
             }
         }
+        } // Column inside GlassPanel
+        } // GlassPanel
     }
 
+    ocrText?.let { text ->
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { ocrText = null },
+            title = { Text("Text from photo") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                    ocrText = null
+                    actions.toast("Text copied")
+                }) { Text("Copy") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent, "Share text"))
+                    }) { Text("Share") }
+                    TextButton(onClick = { ocrText = null }) { Text("Close") }
+                }
+            },
+        )
+    }
     if (detailsOpen) {
         AlertDialog(
             onDismissRequest = { detailsOpen = false },
@@ -1127,6 +1540,74 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                 TextButton(onClick = { detailsOpen = false }) { Text("Done") }
             },
         )
+    }
+}
+
+
+/** Tap-to-select / eraser brush overlay on the AI preview (normalized coords). */
+@Composable
+private fun AiTouchOverlay(
+    bmp: Bitmap, tool: String,
+    onTap: (Float, Float) -> Unit,
+    onEraserStroke: (List<Pair<Float, Float>>) -> Unit,
+) {
+    val density = LocalDensity.current
+    val colors = LocalLumaColors.current
+    var strokePoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val boxW = with(density) { maxWidth.toPx() }
+        val boxH = with(density) { maxHeight.toPx() }
+        val rect = fitRect(boxW, boxH, bmp.width, bmp.height)
+        fun normalize(offset: Offset): Pair<Float, Float>? {
+            val nx = (offset.x - rect[0]) / rect[2]
+            val ny = (offset.y - rect[1]) / rect[3]
+            return if (nx in 0f..1f && ny in 0f..1f) nx to ny else null
+        }
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(tool, bmp.width, bmp.height) {
+                    if (tool == "TapSelect") {
+                        detectTapGestures { offset ->
+                            normalize(offset)?.let { (nx, ny) -> onTap(nx, ny) }
+                        }
+                    } else {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                strokePoints = listOfNotNull(normalize(offset))
+                            },
+                            onDrag = { change, _ ->
+                                normalize(change.position)?.let {
+                                    strokePoints = strokePoints + it
+                                }
+                                change.consume()
+                            },
+                            onDragEnd = {
+                                if (strokePoints.size >= 2) onEraserStroke(strokePoints)
+                                strokePoints = emptyList()
+                            },
+                            onDragCancel = { strokePoints = emptyList() },
+                        )
+                    }
+                }
+                .semantics {
+                    contentDescription = if (tool == "TapSelect")
+                        "Tap an object to select it" else "Brush over object to erase"
+                },
+        ) {
+            if (strokePoints.size >= 2) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val path = ComposePath()
+                    val first = strokePoints.first()
+                    path.moveTo(rect[0] + first.first * rect[2], rect[1] + first.second * rect[3])
+                    for (pt in strokePoints.drop(1)) {
+                        path.lineTo(rect[0] + pt.first * rect[2], rect[1] + pt.second * rect[3])
+                    }
+                    drawPath(path, colors.accent.copy(alpha = 0.55f),
+                        style = Stroke(width = rect[2] * 0.09f, cap = StrokeCap.Round,
+                            join = StrokeJoin.Round))
+                }
+            }
+        }
     }
 }
 
@@ -1263,7 +1744,8 @@ private fun ToolCard(
     Box(
         Modifier.width(96.dp).height(80.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colors.accent else colors.surface.copy(alpha = 0.85f))
+            .background(if (selected) colors.accent.copy(alpha = 0.88f) else colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha))
+            .border(1.dp, if (selected) colors.accent else colors.glassBorder, RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(DesignTokens.Space.Sm),
     ) {
@@ -1394,15 +1876,102 @@ private fun StraightenRuler(angle: Float, onChange: (Float) -> Unit, onFinished:
     }
 }
 
+private val BgColors = listOf(
+    0xFFFFFFFF.toInt(), 0xFF2E6FF2.toInt(), 0xFF7EC8F7.toInt(), 0xFF111114.toInt(),
+    0xFFF6E7D8.toInt(), 0xFFBFE3C8.toInt(), 0xFFF7C8D8.toInt(), 0xFFD9D2F7.toInt(),
+)
+private val HairColors = listOf(
+    0xFF2B1B12.toInt(), 0xFF7B3F00.toInt(), 0xFFB5651D.toInt(), 0xFFE8C476.toInt(),
+    0xFFC0C0C0.toInt(), 0xFF8E2DE2.toInt(), 0xFF2E6FF2.toInt(), 0xFFFF3B7A.toInt(),
+)
+
+@Composable
+private fun AiGroup(
+    title: String, expanded: Boolean, onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                .background(colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha),
+                    RoundedCornerShape(DesignTokens.Radius.Pill))
+                .border(1.dp, colors.glassBorder, RoundedCornerShape(DesignTokens.Radius.Pill))
+                .clickable(role = Role.Button) { onToggle() }
+                .semantics { contentDescription = "$title AI group" }
+                .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                modifier = Modifier.weight(1f))
+            Text(if (expanded) "▾" else "▸", color = colors.onSurfaceMuted,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (expanded) {
+            Spacer(Modifier.height(DesignTokens.Space.Xs))
+            content()
+        }
+        Spacer(Modifier.height(DesignTokens.Space.Xs))
+    }
+}
+
+@Composable
+private fun AiSliderRow(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit, commit: () -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface, modifier = Modifier.width(110.dp))
+        LumaSlider(value, onChange, Modifier.weight(1f), range,
+            onValueChangeFinished = commit)
+        Text("${(value * 100).roundToInt()}%",
+            color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun ColorSwatches(colorsList: List<Int>, selected: Int, onPick: (Int) -> Unit) {
+    val colors = LocalLumaColors.current
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+        items(colorsList) { c ->
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .background(Color(c), CircleShape)
+                    .border(if (c == selected) 3.dp else 1.dp,
+                        if (c == selected) colors.onSurface else colors.glassBorder, CircleShape)
+                    .clickable(role = Role.Button) { onPick(c) }
+                    .semantics { contentDescription = "Pick color" },
+            )
+        }
+    }
+}
+
 @Composable
 private fun AiPanel(
-    state: EditState, busy: Boolean,
+    state: EditState, busy: Boolean, aiTool: String,
+    eraserModuleReady: Boolean, cutoutModuleReady: Boolean,
     onAutoEnhance: () -> Unit, onSubjectAi: (String) -> Unit,
-    onFaceBrighten: () -> Unit,
+    onFaceBrighten: () -> Unit, onHairColor: (Int) -> Unit,
+    onPickBgPhoto: () -> Unit, onOcr: () -> Unit, onDocScan: () -> Unit, onLabels: () -> Unit,
+    onIdPrintSheet: () -> Unit, onAiTool: (String) -> Unit,
+    onDownloadModule: (String) -> Unit,
     update: (EditState, Boolean) -> Unit, commit: () -> Unit,
 ) {
     val colors = LocalLumaColors.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.Md)) {
+    var group by remember { mutableStateOf("Background") }
+    fun toggle(name: String) { group = if (group == name) "" else name }
+    fun subjectCard(icon: ImageVector, label: String, mode: String) =
+        Triple(icon, label, mode)
+    Column(
+        Modifier.fillMaxWidth()
+            .heightIn(max = 300.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = DesignTokens.Space.Md),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("AI Edit — on-device", style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface)
@@ -1412,59 +1981,210 @@ private fun AiPanel(
             }
         }
         Text(
-            "Background blur/remove use ML Kit subject segmentation on this phone. " +
-                "First use may download the model via Google Play services.",
+            "All AI runs on this phone, offline after one-time model downloads. " +
+                "Big models: Settings → AI modules.",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted,
         )
         Spacer(Modifier.height(DesignTokens.Space.Sm))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
-            item {
-                ToolCard(Icons.Filled.BlurOn, "Background Blur", state.aiMode == "Blur") {
-                    if (state.aiMode == "Blur") update(state.copy(aiMode = "None"), true)
-                    else onSubjectAi("Blur")
+
+        AiGroup("Background", group == "Background", { toggle("Background") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                val cards = listOf(
+                    subjectCard(Icons.Filled.BlurOn, "BG Blur", "Blur"),
+                    subjectCard(Icons.Filled.ContentCut, "Remove BG", "Remove"),
+                    subjectCard(Icons.Filled.Palette, "Replace BG", "Replace"),
+                    subjectCard(Icons.Filled.Brightness6, "Selective", "Selective"),
+                    subjectCard(Icons.Filled.Star, "Sticker", "Sticker"),
+                )
+                items(cards) { (icon, label, mode) ->
+                    ToolCard(icon, label, state.aiMode == mode) {
+                        if (state.aiMode == mode) update(state.copy(aiMode = "None"), true)
+                        else onSubjectAi(mode)
+                    }
                 }
             }
-            item {
-                ToolCard(Icons.Filled.ContentCut, "Remove BG", state.aiMode == "Remove") {
-                    if (state.aiMode == "Remove") update(state.copy(aiMode = "None"), true)
-                    else onSubjectAi("Remove")
+            if (state.aiMode == "Blur") {
+                AiSliderRow("Blur strength", state.aiIntensity, 0.1f..1f,
+                    { update(state.copy(aiIntensity = it), false) }, commit)
+            }
+            if (state.aiMode == "Replace" || state.aiMode == "IdPhoto") {
+                Spacer(Modifier.height(DesignTokens.Space.Xs))
+                ColorSwatches(BgColors, state.bgColor) {
+                    update(state.copy(bgColor = it, bgPhoto = false), true)
                 }
-            }
-            item {
-                ToolCard(Icons.Filled.AutoAwesome, "Auto Enhance", false) { onAutoEnhance() }
-            }
-            item {
-                ToolCard(Icons.Filled.Face, "Face Brighten", state.faceBrighten > 0f) {
-                    if (state.faceBrighten > 0f) update(state.copy(faceBrighten = 0f), true)
-                    else onFaceBrighten()
+                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                    FilterChip("Color background", !state.bgPhoto,
+                        { update(state.copy(bgPhoto = false), true) })
+                    FilterChip("Photo background", state.bgPhoto, { onPickBgPhoto() })
                 }
             }
         }
-        if (state.aiMode == "Blur") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Blur strength", style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface, modifier = Modifier.width(110.dp))
-                LumaSlider(state.aiIntensity,
-                    { update(state.copy(aiIntensity = it), false) },
-                    Modifier.weight(1f), 0.1f..1f, onValueChangeFinished = commit)
-                Text("${(state.aiIntensity * 100).roundToInt()}%",
-                    color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+
+        AiGroup("Portrait", group == "Portrait", { toggle("Portrait") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                item {
+                    ToolCard(Icons.Filled.Face, "Face Brighten", state.faceBrighten > 0f) {
+                        if (state.faceBrighten > 0f) update(state.copy(faceBrighten = 0f), true)
+                        else onFaceBrighten()
+                    }
+                }
+                item {
+                    ToolCard(Icons.Filled.Palette, "Hair Color", state.hairAmount > 0f) {
+                        if (state.hairAmount > 0f) update(state.copy(hairAmount = 0f), true)
+                        else onHairColor(state.hairColor)
+                    }
+                }
+                item {
+                    ToolCard(Icons.Filled.Photo, "ID Photo", state.aiMode == "IdPhoto") {
+                        if (state.aiMode == "IdPhoto") update(state.copy(aiMode = "None"), true)
+                        else onSubjectAi("IdPhoto")
+                    }
+                }
+            }
+            if (state.faceBrighten > 0f) {
+                AiSliderRow("Face brighten", state.faceBrighten, 0f..1f,
+                    { update(state.copy(faceBrighten = it), false) }, commit)
+            }
+            if (state.hairAmount > 0f) {
+                Spacer(Modifier.height(DesignTokens.Space.Xs))
+                ColorSwatches(HairColors, state.hairColor) { onHairColor(it) }
+                AiSliderRow("Hair amount", state.hairAmount, 0f..1f,
+                    { update(state.copy(hairAmount = it), false) }, commit)
+            }
+            if (state.aiMode == "IdPhoto") {
+                Spacer(Modifier.height(DesignTokens.Space.Xs))
+                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                    listOf("35x45", "51x51", "33x48").forEach { size ->
+                        FilterChip("$size mm", state.idSize == size,
+                            { update(state.copy(idSize = size), true) })
+                    }
+                }
+                Spacer(Modifier.height(DesignTokens.Space.Xs))
+                ColorSwatches(listOf(0xFFFFFFFF.toInt(), 0xFF2E6FF2.toInt(), 0xFF7EC8F7.toInt()),
+                    state.bgColor) { update(state.copy(bgColor = it, bgPhoto = false), true) }
+                FilterChip("Save print sheet (4×6)", false, { onIdPrintSheet() })
             }
         }
-        if (state.faceBrighten > 0f) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Face brighten", style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface, modifier = Modifier.width(110.dp))
-                LumaSlider(state.faceBrighten,
-                    { update(state.copy(faceBrighten = it), false) },
-                    Modifier.weight(1f), 0f..1f, onValueChangeFinished = commit)
-                Text("${(state.faceBrighten * 100).roundToInt()}%",
-                    color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+
+        AiGroup("Enhance", group == "Enhance", { toggle("Enhance") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                item {
+                    ToolCard(Icons.Filled.AutoAwesome, "Auto Enhance", false) { onAutoEnhance() }
+                }
+                item {
+                    ToolCard(Icons.Filled.DarkMode, "Low Light", state.aiKind == "LowLight") {
+                        update(state.copy(
+                            aiKind = if (state.aiKind == "LowLight") "None" else "LowLight"), true)
+                    }
+                }
+                item {
+                    ToolCard(Icons.Filled.Details, "Upscale 4x", state.aiKind == "Upscale") {
+                        update(state.copy(
+                            aiKind = if (state.aiKind == "Upscale") "None" else "Upscale"), true)
+                    }
+                }
+            }
+            if (state.aiKind == "LowLight" || state.aiKind == "Upscale") {
+                AiSliderRow("Strength", state.aiParam, 0f..1f,
+                    { update(state.copy(aiParam = it), false) }, commit)
+                Text(
+                    if (state.aiKind == "Upscale")
+                        "Save writes up to 4× larger photo. Faces can look painted — lower strength blends."
+                    else "Lifts dark photos. Lower strength if colors wash out.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+            }
+        }
+
+        AiGroup("Erase & Select", group == "Erase & Select", { toggle("Erase & Select") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                item {
+                    ToolCard(Icons.Filled.Gesture, "Object Eraser", aiTool == "Eraser") {
+                        onAiTool(if (aiTool == "Eraser") "None" else "Eraser")
+                    }
+                }
+                item {
+                    ToolCard(Icons.Filled.ContentCut, "Tap Select", aiTool == "TapSelect") {
+                        onAiTool(if (aiTool == "TapSelect") "None" else "TapSelect")
+                    }
+                }
+            }
+            Text(
+                when (aiTool) {
+                    "Eraser" -> "Brush over the object on the photo, then lift your finger. " +
+                        if (eraserModuleReady) "MI-GAN model ready."
+                        else "Basic fill now — download Object Eraser module for better results."
+                    "TapSelect" -> "Tap an object on the photo to select it, then choose below."
+                    else -> "Erase small objects/text, or tap-select any object to cut, blur or recolor."
+                },
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+            if (aiTool == "TapSelect") {
+                Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                    FilterChip("Cut out", state.aiMode == "TapRemove",
+                        { update(state.copy(aiMode = "TapRemove"), true) })
+                    FilterChip("Blur rest", state.aiMode == "TapBlur",
+                        { update(state.copy(aiMode = "TapBlur"), true) })
+                    FilterChip("Color pop", state.aiMode == "TapColor",
+                        { update(state.copy(aiMode = "TapColor"), true) })
+                }
+            }
+            if (state.aiKind == "Eraser" && state.eraserStrokes.isNotEmpty()) {
+                FilterChip("Clear eraser strokes", false,
+                    { update(state.copy(aiKind = "None", eraserStrokes = emptyList()), true) })
+            }
+            if (!eraserModuleReady) {
+                FilterChip("Download Object Eraser model", false,
+                    { onDownloadModule("migan-eraser") })
+            }
+        }
+
+        AiGroup("Document & Text", group == "Document & Text", { toggle("Document & Text") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                item {
+                    ToolCard(Icons.Filled.TextFields, "Copy Text", false) { onOcr() }
+                }
+                item {
+                    ToolCard(Icons.Filled.Details, "Doc Enhance", state.aiKind == "Document") {
+                        update(state.copy(
+                            aiKind = if (state.aiKind == "Document") "None" else "Document"), true)
+                    }
+                }
+                item {
+                    ToolCard(Icons.Filled.Crop, "Scan Doc", false) { onDocScan() }
+                }
+                item {
+                    ToolCard(Icons.Filled.Star, "Smart Labels", false) { onLabels() }
+                }
+            }
+            Text("Copy Text reads English + Nepali (Devanagari). Doc Enhance whitens paper and sharpens text.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+            if (state.aiKind == "Document") {
+                AiSliderRow("Strength", state.aiParam, 0f..1f,
+                    { update(state.copy(aiParam = it), false) }, commit)
+            }
+        }
+
+        AiGroup("Creative", group == "Creative", { toggle("Creative") }) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                items(listOf("Painting", "Sketch", "Pop", "Mosaic Art")) { style ->
+                    ToolCard(Icons.Filled.Palette, style,
+                        state.aiKind == "Art" && state.aiStyle == style) {
+                        if (state.aiKind == "Art" && state.aiStyle == style) {
+                            update(state.copy(aiKind = "None"), true)
+                        } else {
+                            update(state.copy(aiKind = "Art", aiStyle = style), true)
+                        }
+                    }
+                }
+            }
+            if (state.aiKind == "Art") {
+                AiSliderRow("Art amount", state.aiParam, 0f..1f,
+                    { update(state.copy(aiParam = it), false) }, commit)
             }
         }
         Spacer(Modifier.height(DesignTokens.Space.Sm))
     }
 }
+
 
 @Composable
 private fun AdjustPanel(

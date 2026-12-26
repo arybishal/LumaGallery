@@ -98,7 +98,8 @@ fun Modifier.glassSurface(
     return if (useBackdrop) {
         val intensity = config.intensity.coerceIn(0.4f, 1.6f)
         val surface = colors.glassSurface.copy(alpha = surfaceAlpha)
-        this.drawBackdrop(
+        this.shadow(DesignTokens.Glass.BarShadow, shape, clip = false)
+            .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
@@ -114,7 +115,8 @@ fun Modifier.glassSurface(
             onDrawSurface = { drawRect(surface) },
         ).border(1.dp, colors.glassBorder, shape)
     } else {
-        this.clip(shape)
+        this.shadow(DesignTokens.Glass.BarShadow, shape, clip = false)
+            .clip(shape)
             .background(colors.glassSurface.copy(alpha = DesignTokens.Glass.FallbackAlpha), shape)
             .border(1.dp, colors.glassBorder, shape)
     }
@@ -129,10 +131,15 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalLumaColors.current
+    val glassOn = LocalGlassConfig.current.enabled
     var m = modifier
+        .shadow(DesignTokens.Glass.CardShadow, shape, clip = false)
         .clip(shape)
-        .background(colors.surface.copy(alpha = DesignTokens.Glass.CardAlpha), shape)
-        .border(1.dp, colors.outline, shape)
+        .background(
+            colors.glassSurface.copy(
+                alpha = if (glassOn) DesignTokens.Glass.CardAlpha else 0.97f),
+            shape)
+        .border(1.dp, colors.glassBorder, shape)
     if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
     Box(m) { content() }
 }
@@ -498,10 +505,10 @@ fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
             .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
             .background(
-                if (selected) colors.accent else colors.surface.copy(alpha = DesignTokens.Glass.CardAlpha),
+                if (selected) colors.accent.copy(alpha = 0.88f) else colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha),
                 RoundedCornerShape(DesignTokens.Radius.Pill),
             )
-            .border(1.dp, if (selected) colors.accent else colors.outline,
+            .border(1.dp, if (selected) colors.accent else colors.glassBorder,
                 RoundedCornerShape(DesignTokens.Radius.Pill))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
@@ -600,8 +607,12 @@ fun CollapsibleSection(
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth()
-                .padding(horizontal = DesignTokens.Space.ScreenPadding)
-                .clip(RoundedCornerShape(DesignTokens.Radius.Sm))
+                .padding(horizontal = DesignTokens.Space.ScreenPadding, vertical = 3.dp)
+                .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                .background(
+                    colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha),
+                    RoundedCornerShape(DesignTokens.Radius.Pill))
+                .border(1.dp, colors.glassBorder, RoundedCornerShape(DesignTokens.Radius.Pill))
                 .clickable(role = Role.Button) { expanded = !expanded }
                 .semantics { contentDescription = "$title section, tap to ${if (expanded) "collapse" else "expand"}" }
                 .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Sm),
@@ -623,4 +634,35 @@ fun CollapsibleSection(
         }
         AnimatedVisibility(visible = expanded) { content() }
     }
+}
+
+
+/**
+ * Editor tool panel / tab bar surface (v0.2.0 glass-everywhere).
+ * Real backdrop blur when a backdrop sibling is supplied; otherwise the
+ * consistent translucent PanelAlpha tint. Never inside the recorded layer.
+ */
+@Composable
+fun GlassPanel(
+    backdrop: Backdrop? = null,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(DesignTokens.Radius.Lg),
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    val glassOn = LocalGlassConfig.current.enabled
+    val m = if (backdrop != null) {
+        modifier.glassSurface(backdrop, shape,
+            surfaceAlpha = DesignTokens.Glass.PanelAlpha)
+    } else {
+        modifier
+            .shadow(DesignTokens.Glass.CardShadow, shape, clip = false)
+            .clip(shape)
+            .background(
+                colors.glassSurface.copy(
+                    alpha = if (glassOn) DesignTokens.Glass.PanelAlpha else 0.97f),
+                shape)
+            .border(1.dp, colors.glassBorder, shape)
+    }
+    Box(m) { content() }
 }

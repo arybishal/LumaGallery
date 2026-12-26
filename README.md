@@ -4,7 +4,7 @@ An easy, professional Android gallery with iPhone-style liquid glass
 (Kyant0/AndroidLiquidGlass Backdrop), built for Bishal.
 
 - Package: `com.bishalaryal.lumagallery` (working name — not final)
-- Version: 0.1.3 (versionCode 4)
+- Version: 0.2.0 (versionCode 5), arm64-v8a only
 - minSdk 26, targetSdk 35, compileSdk 37.2 (Backdrop 2.0.2 requires it)
 - Kotlin + Jetpack Compose, MediaStore, no account / no server
 
@@ -27,8 +27,11 @@ device Albums + Other albums · search (name/album/date/type) · sort &
 filter · iPhone-style viewer (full date + time, swipe, pinch/double-tap
 zoom, video with seek, slideshow) · multi-select share/delete/favorite ·
 trash with restore · hidden albums · favorites · On this day · pro editor
-(crop frame + straighten, AI Edit with Background Blur / Remove Background /
-Auto Enhance / Face Brighten, Adjust Tone/Colors/Details, Filter
+(crop frame + straighten, AI Edit with Background Blur/Remove/Replace,
+Selective Color, Sticker, Face Brighten, Hair Color, ID Photo Maker,
+Auto Enhance, Low Light, Upscale 4x, Object Eraser, Tap Select,
+Copy Text OCR English+Nepali, Doc Enhance/Scan, Smart Labels, Art Styles,
+Adjust Tone/Colors/Details, Filter
 categories with own-photo thumbnails, Watermark Frame + text, Markup pen /
 mosaic / eraser / shapes / text / signature / stickers, undo/redo) ·
 collage (2–6 photos) · free-up-space (large files, possible duplicates,
@@ -42,9 +45,11 @@ See DESIGN.md §2 for the locked topology rule.
 
 ## Privacy
 Photos and videos never leave the phone. No account, no analytics, no
-ads. Internet is used only for: the GitHub update check/download, and
-Google Play services downloading the ML Kit subject-segmentation model
-on first AI Edit use. Editing always saves a new copy to
+ads. Internet is used only for: the GitHub update check/download, Google Play
+services downloading ML Kit models on first AI use, and optional AI module
+downloads from this repo's Releases (Settings → AI modules). All AI runs
+on-device; models: ML Kit (Google), MediaPipe segmentation (Apache-2.0),
+Real-ESRGAN x4v3 (BSD-3), MI-GAN eraser module (MIT). Editing always saves a new copy to
 `Pictures/Luma Gallery`; originals are never overwritten.
 
 ## Build

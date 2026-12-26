@@ -3,6 +3,19 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.2.0 — 2026-12-26 (mega release: v0.1.3 base + AI Phase 1+2 + glass everywhere)
+- AI Edit Background group: Background Blur, Remove BG, Replace BG (color or your photo), Selective Color, Sticker cutout with white outline (PNG)
+- AI Edit Portrait group: Face Brighten, Hair Color (8 colors), ID Photo Maker (35×45 / 51×51 / 33×48 mm, white/blue background, 4×6 print sheet)
+- AI Edit Enhance group: Auto Enhance, Low Light fix, Upscale 4x (Real-ESRGAN on-device, blend strength)
+- AI Edit Erase & Select: Object Eraser brush (basic fill built in; MI-GAN model downloadable in Settings → AI modules for better results), Tap Select any object to cut out / blur rest / color pop (MediaPipe magic touch)
+- AI Edit Document & Text: Copy Text OCR in English + Nepali (Devanagari), Doc Enhance (whiten + sharpen), Scan Doc (ML Kit scanner), Smart Labels
+- AI Edit Creative: Painting / Sketch / Pop / Mosaic Art styles with amount slider
+- Selfie segmentation fallback when Play services model is unavailable; face detection now unbundled (smaller APK)
+- Settings → AI modules: download/delete big AI models once, then fully offline (SHA-256 verified)
+- Liquid glass everywhere — bars, cards, dialogs and editor panels (real backdrop blur where topology allows, consistent translucent tint elsewhere; glass off/intensity still control everything)
+- Includes all v0.1.3 fixes below (back one-step, pinch grid, minimalist Settings dropdowns, smoothness)
+- Note: arm64 phones only from this version (native AI libraries); Zero-DCE++/MODNet/Magenta models omitted for license/runtime-size reasons — see DESIGN.md
+
 ## v0.1.3 — 2026-12-26
 - Back button fixed: one press goes back exactly one step (editor/viewer/album/settings return to where you came from; selection and search clear first; only Back on the Photos home tab exits)
 - Editor asks before discarding unsaved edits when you press Back or close
