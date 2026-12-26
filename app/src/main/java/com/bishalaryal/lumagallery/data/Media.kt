@@ -45,6 +45,7 @@ data class MediaItem(
     val bucketName: String,
     val relativePath: String,
     val mimeType: String,
+    val dateModifiedSec: Long = 0,
     val isTrashed: Boolean = false,
     val trashedDateSec: Long = 0,
 ) {
@@ -69,6 +70,10 @@ data class Album(
     val isVirtual: Boolean = false,
 ) {
     val cover: MediaItem? get() = items.firstOrNull()
+    /** Cover fallback chain (v0.5.1): try the first items in order until
+     *  one actually loads a photo/frame — a video album whose newest clip
+     *  has no usable frame must not show a blank/clapper cover. */
+    val coverCandidates: List<MediaItem> get() = items.take(12)
     val count: Int get() = items.size
 }
 
@@ -80,6 +85,7 @@ object MediaRepository {
         MediaStore.Files.FileColumns.MEDIA_TYPE,
         MediaStore.Files.FileColumns.DATE_TAKEN,
         MediaStore.Files.FileColumns.DATE_ADDED,
+        MediaStore.Files.FileColumns.DATE_MODIFIED,
         MediaStore.Files.FileColumns.SIZE,
         MediaStore.Files.FileColumns.WIDTH,
         MediaStore.Files.FileColumns.HEIGHT,
@@ -133,6 +139,7 @@ object MediaRepository {
             val iType = idx(MediaStore.Files.FileColumns.MEDIA_TYPE)
             val iTaken = idx(MediaStore.Files.FileColumns.DATE_TAKEN)
             val iAdded = idx(MediaStore.Files.FileColumns.DATE_ADDED)
+            val iModified = idx(MediaStore.Files.FileColumns.DATE_MODIFIED)
             val iSize = idx(MediaStore.Files.FileColumns.SIZE)
             val iW = idx(MediaStore.Files.FileColumns.WIDTH)
             val iH = idx(MediaStore.Files.FileColumns.HEIGHT)
@@ -155,6 +162,7 @@ object MediaRepository {
                     isVideo = isVideo,
                     dateTakenMs = if (iTaken >= 0) c.getLong(iTaken) else 0,
                     dateAddedSec = if (iAdded >= 0) c.getLong(iAdded) else 0,
+                    dateModifiedSec = if (iModified >= 0) c.getLong(iModified) else 0,
                     sizeBytes = if (iSize >= 0) c.getLong(iSize) else 0,
                     width = if (iW >= 0) c.getInt(iW) else 0,
                     height = if (iH >= 0) c.getInt(iH) else 0,
@@ -190,70 +198,137 @@ object MediaRepository {
                     )
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Provider can throw IOException/IllegalState/OOM for odd
+            // formats; a thumbnail failure must never crash the grid.
             null
         }
     }
 
-    /** Full-ish bitmap for viewer/editor, downsampled to maxDimension. */
+    /**
+     * Full-ish bitmap for viewer/editor/thumbnail fallback, downsampled to
+     * maxDimension. Robust chain (v0.5.1 — some photos never loaded and
+     * sat on a grey placeholder forever):
+     *  1. ImageDecoder (API 28+): HEIF/HEIC, AVIF, WebP, GIF, DNG embedded
+     *     preview; target-size downsampling in the codec; EXIF orientation
+     *     is applied by the platform, so it is NOT applied again here.
+     *  2. BitmapFactory sampled decode from stream, then from file
+     *     descriptor (some providers fail one path but not the other),
+     *     with EXIF orientation (incl. transpose/transverse) applied.
+     *  3. On OutOfMemoryError, retry the whole chain at half size.
+     * Returns null only when every path fails; callers then fall back to
+     * MediaStore thumbnails and show a retryable error, never a dead icon.
+     */
     fun loadBitmap(context: Context, uri: Uri, maxDimension: Int = 2560): Bitmap? {
+        var target = maxDimension.coerceAtLeast(64)
+        while (true) {
+            try {
+                decodeWithImageDecoder(context, uri, target)?.let { return it }
+                decodeWithBitmapFactory(context, uri, target)?.let { return it }
+                return null
+            } catch (e: OutOfMemoryError) {
+                if (target <= 256) return null
+                target /= 2
+            } catch (e: Throwable) {
+                return null
+            }
+        }
+    }
+
+    private fun decodeWithImageDecoder(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < 28) return null
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            val src = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                val longest = maxOf(info.size.width, info.size.height)
+                if (longest > maxDimension && longest > 0) {
+                    val scale = maxDimension.toFloat() / longest
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1),
+                    )
+                }
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+            }
+        } catch (e: OutOfMemoryError) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeWithBitmapFactory(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, bounds)
             }
-            var sample = 1
-            var w = bounds.outWidth; var h = bounds.outHeight
-            while (w / 2 >= maxDimension || h / 2 >= maxDimension) {
-                sample *= 2; w /= 2; h /= 2
-            }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            var bmp = context.contentResolver.openInputStream(uri)?.use {
+        } catch (e: Throwable) { /* bounds may still be set */ }
+        var sample = 1
+        var w = bounds.outWidth; var h = bounds.outHeight
+        // Unknown bounds (w/h <= 0): start sampled so a huge unknown image
+        // cannot OOM the viewer; the OOM retry in loadBitmap halves again.
+        if (w <= 0 || h <= 0) sample = 4
+        while (w / 2 >= maxDimension || h / 2 >= maxDimension) {
+            sample *= 2; w /= 2; h /= 2
+        }
+        var bmp: Bitmap? = null
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        try {
+            bmp = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
             }
-            if (bmp == null && Build.VERSION.SDK_INT >= 28) {
-                // DNG rendered/embedded preview + HEIF via platform
-                // ImageDecoder. No RAW develop: preview only.
-                bmp = try {
-                    val src = android.graphics.ImageDecoder.createSource(
-                        context.contentResolver, uri)
-                    android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                        val scale = maxDimension.toFloat() /
-                            maxOf(info.size.width, info.size.height)
-                        if (scale < 1f) decoder.setTargetSize(
-                            (info.size.width * scale).toInt().coerceAtLeast(1),
-                            (info.size.height * scale).toInt().coerceAtLeast(1))
-                        decoder.allocator =
-                            android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
-                    }
-                } catch (_: Exception) { null }
-            }
-            if (bmp == null) return null
-            // Apply EXIF orientation
+        } catch (e: OutOfMemoryError) {
+            throw e
+        } catch (e: Throwable) { bmp = null }
+        if (bmp == null) {
+            // Second provider path: decode via file descriptor.
             try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    val exif = ExifInterface(input)
-                    val orientation = exif.getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
-                    )
-                    val matrix = Matrix()
-                    when (orientation) {
-                        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    bmp = BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, opts)
+                }
+            } catch (e: OutOfMemoryError) {
+                throw e
+            } catch (e: Throwable) { bmp = null }
+        }
+        val decoded = bmp ?: return null
+        return applyExifOrientation(context, uri, decoded)
+    }
+
+    private fun applyExifOrientation(context: Context, uri: Uri, bmp: Bitmap): Bitmap {
+        var result = bmp
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                val orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
+                )
+                val matrix = Matrix()
+                when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                    ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                    ExifInterface.ORIENTATION_TRANSPOSE -> {
+                        matrix.postRotate(90f); matrix.postScale(-1f, 1f)
                     }
-                    if (!matrix.isIdentity) {
-                        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
-                        if (rotated != bmp) { bmp.recycle(); bmp = rotated }
+                    ExifInterface.ORIENTATION_TRANSVERSE -> {
+                        matrix.postRotate(270f); matrix.postScale(-1f, 1f)
                     }
                 }
-            } catch (_: Exception) { }
-            bmp
-        } catch (e: Exception) {
-            null
-        }
+                if (!matrix.isIdentity) {
+                    val rotated = Bitmap.createBitmap(
+                        result, 0, 0, result.width, result.height, matrix, true)
+                    if (rotated != result) { result.recycle(); result = rotated }
+                }
+            }
+        } catch (e: Throwable) { /* keep unrotated bitmap */ }
+        return result
     }
 
     fun readExif(context: Context, item: MediaItem): Map<String, String> {

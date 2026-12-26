@@ -24,6 +24,10 @@ class Prefs(context: Context) {
         private set
     var gridColumns by mutableIntStateOf(sp.getInt("columns", 3))
         private set
+    // Album/Favorites detail grid has its OWN column count (v0.5.1):
+    // pinching Photos to 12 must not make a 2-item Favorites microscopic.
+    var albumGridColumns by mutableIntStateOf(sp.getInt("album_columns", 3))
+        private set
     var sortMode by mutableStateOf(sp.getString("sort", "newest") ?: "newest")
         private set
     var filterMode by mutableStateOf(sp.getString("filter", "all") ?: "all")
@@ -77,6 +81,7 @@ class Prefs(context: Context) {
     fun updateGlass(v: Boolean) { glassEnabled = v; put { putBoolean("glass", v) } }
     fun updateGlassIntensity(v: Float) { glassIntensity = v; put { putFloat("glass_intensity", v) } }
     fun updateColumns(v: Int) { gridColumns = v.coerceIn(2, 12); put { putInt("columns", gridColumns) } }
+    fun updateAlbumColumns(v: Int) { albumGridColumns = v.coerceIn(2, 12); put { putInt("album_columns", albumGridColumns) } }
     fun updateSort(v: String) { sortMode = v; put { putString("sort", v) } }
     fun updateFilter(v: String) { filterMode = v; put { putString("filter", v) } }
     fun updateConvertHeif(v: Boolean) { convertHeif = v; put { putBoolean("heif", v) } }

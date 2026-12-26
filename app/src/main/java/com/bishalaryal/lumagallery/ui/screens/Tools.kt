@@ -64,6 +64,7 @@ import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.GlassButton
 import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
+import com.bishalaryal.lumagallery.ui.elements.TopChromeScrim
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
 import com.bishalaryal.lumagallery.ui.elements.MediaThumbnail
 import com.bishalaryal.lumagallery.ui.theme.DesignTokens
@@ -157,7 +158,7 @@ fun CollageScreen(
                         "Collage needs photos on this phone.")
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(prefs.gridColumns),
+                        columns = GridCells.Fixed(prefs.albumGridColumns), // picker: album count, never Photos 12-col (v0.5.1)
                         contentPadding = PaddingValues(
                             bottom = WindowInsets.navigationBars.asPaddingValues()
                                 .calculateBottomPadding() +
@@ -189,6 +190,7 @@ fun CollageScreen(
                 }
             }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
             GlassTopBar(
                 backdrop = backdrop, title = "Collage",
@@ -405,6 +407,7 @@ fun FreeUpScreen(
                 }
             }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
             if (selected.isNotEmpty()) {
                 val selectedBytes = items.filter { it.id in selected }.sumOf { it.sizeBytes }

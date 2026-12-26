@@ -84,6 +84,7 @@ import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.GlassButton
 import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
+import com.bishalaryal.lumagallery.ui.elements.TopChromeScrim
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
 import com.bishalaryal.lumagallery.ui.elements.LumaSwitch
 import com.bishalaryal.lumagallery.ui.elements.CollapsibleSection
@@ -185,7 +186,7 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconTile(Icons.Filled.GridView)
                                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                                Text("Grid columns: ${prefs.gridColumns}",
+                                Text("Photos grid columns: ${prefs.gridColumns}",
                                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
                                     modifier = Modifier.weight(1f))
                             }
@@ -193,6 +194,20 @@ fun SettingsScreen(
                                 value = prefs.gridColumns.toFloat(),
                                 onValueChange = { prefs.updateColumns(it.toInt()) },
                                 valueRange = 2f..12f,  // pinch-zoom range (v0.1.3)
+                            )
+                            // Album detail has its own count (v0.5.1) so
+                            // Photos pinch never shrinks Favorites/albums.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconTile(Icons.Filled.GridView)
+                                Spacer(Modifier.width(DesignTokens.Space.Sm))
+                                Text("Album grid columns: ${prefs.albumGridColumns}",
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                                    modifier = Modifier.weight(1f))
+                            }
+                            LumaSlider(
+                                value = prefs.albumGridColumns.toFloat(),
+                                onValueChange = { prefs.updateAlbumColumns(it.toInt()) },
+                                valueRange = 2f..12f,
                             )
                             }
                 }
@@ -420,9 +435,10 @@ fun SettingsScreen(
             }
         }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(
-            // No background rectangle behind the glass top bar (v0.2.1:
-            // it rendered as a separate band around the pill).
+            // Scrim above content / below bar (v0.5.1 ghost fix); the
+            // v0.2.1 band was a background on this Column itself.
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .statusBarsPadding(),
         ) {

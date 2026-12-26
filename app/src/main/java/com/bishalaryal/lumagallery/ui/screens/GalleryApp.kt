@@ -134,7 +134,10 @@ import com.bishalaryal.lumagallery.ui.elements.GlassBottomBar
 import com.bishalaryal.lumagallery.ui.elements.GlassPanel
 import com.bishalaryal.lumagallery.ui.elements.GlassButton
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
+import com.bishalaryal.lumagallery.ui.elements.AlbumCoverThumbnail
+import com.bishalaryal.lumagallery.ui.elements.BottomChromeScrim
 import com.bishalaryal.lumagallery.ui.elements.MediaThumbnail
+import com.bishalaryal.lumagallery.ui.elements.TopChromeScrim
 import com.bishalaryal.lumagallery.ui.elements.SectionHeader
 import com.bishalaryal.lumagallery.ui.elements.SelectionBadge
 import com.bishalaryal.lumagallery.ui.elements.SettingRow
@@ -677,21 +680,23 @@ private fun TabsScaffold(
             }
         }
 
-        // Scroll-edge scrim (v0.2.1): content must never slide under the
-        // status-bar icons, and on Albums it must not show through /
-        // overlap the top bar while scrolling. Solid app-background strip
-        // above the recorded layer, below the glass bar (the bar still
-        // blurs the recorded content inside its pill).
-        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .height(
-                    statusTop + if (tab == 1) DesignTokens.Space.TopBarClearance else 0.dp
-                )
-                .background(
-                    colors.background.copy(alpha = if (tab == 1) 0.94f else 0.88f)
-                ),
-        )
+        // Scroll-edge scrims (v0.5.1 ghost-header fix): every tab with a
+        // glass top bar gets the near-opaque strip (was Albums-only, so
+        // Photos/More date headers ghosted through the bar), and the
+        // floating bottom nav gets one too (album names / grid rows no
+        // longer read through the nav). Search has no title bar — its
+        // field is content — so it keeps a status-bar-only strip.
+        if (tab == 2) {
+            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .height(statusTop)
+                    .background(colors.background.copy(alpha = 0.94f)),
+            )
+        } else {
+            TopChromeScrim(Modifier.align(Alignment.TopCenter))
+        }
+        BottomChromeScrim(Modifier.align(Alignment.BottomCenter))
 
         // Glass chrome (outside the recorded layer)
         Column(
@@ -1009,6 +1014,11 @@ fun TimelineGrid(
     onOpen: (List<MediaItem>, Int) -> Unit,
     groupByDay: Boolean = true,
     bottomPadding: Dp = DesignTokens.Space.BottomBarClearance,
+    // Column preference for THIS grid (v0.5.1): Photos/Search use the
+    // Photos count; Album detail/Favorites/Trash pass the separate album
+    // count (default 3) so a 12-column Photos pinch never carries over.
+    columnsValue: Int = prefs.gridColumns,
+    onColumnsChange: (Int) -> Unit = { prefs.updateColumns(it) },
 ) {
     val colors = LocalLumaColors.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1018,12 +1028,12 @@ fun TimelineGrid(
     // Settled column count: drives header grouping + thumbnail size.
     // Changes only once per settle, never mid-pinch.
     var settledColumns by remember {
-        mutableIntStateOf(prefs.gridColumns.coerceIn(2, 12))
+        mutableIntStateOf(columnsValue.coerceIn(2, 12))
     }
     // Continuous pinch value; read in composition so FractionalColumns
     // relayouts visible cells at the new size each move frame.
     var columnsFloat by remember {
-        mutableFloatStateOf(prefs.gridColumns.coerceIn(2, 12).toFloat())
+        mutableFloatStateOf(columnsValue.coerceIn(2, 12).toFloat())
     }
     var pinching by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
@@ -1106,14 +1116,14 @@ fun TimelineGrid(
             ) { value, _ -> columnsFloat = value }
             columnsFloat = clamped.toFloat()
             settledColumns = clamped
-            if (persist) prefs.updateColumns(clamped)
+            if (persist) onColumnsChange(clamped)
         }
     }
 
     // External changes (Settings slider, sort-sheet +/-) animate the same
     // smooth way. Guarded so our own persist at settle is a no-op.
-    LaunchedEffect(prefs.gridColumns) {
-        val target = prefs.gridColumns.coerceIn(2, 12)
+    LaunchedEffect(columnsValue) {
+        val target = columnsValue.coerceIn(2, 12)
         if (!pinching && settleJob?.isActive != true && target != settledColumns) {
             settleTo(target, persist = false)
         }
@@ -1344,10 +1354,9 @@ private fun AlbumsTab(
                 ) {
                     Row(Modifier.padding(DesignTokens.Space.Md),
                         verticalAlignment = Alignment.CenterVertically) {
-                        val memoryCover = onThisDay.cover
-                        if (memoryCover != null) {
-                            MediaThumbnail(memoryCover, Modifier.size(56.dp)
-                                .clip(RoundedCornerShape(DesignTokens.Radius.Sm)))
+                        if (onThisDay.cover != null) {
+                            AlbumCoverThumbnail(onThisDay.coverCandidates, Modifier.size(56.dp)
+                                .clip(RoundedCornerShape(DesignTokens.Radius.Sm)), sizePx = 256)
                         } else {
                             Box(
                                 Modifier.size(56.dp)
@@ -1458,10 +1467,9 @@ fun PinnedCard(album: Album, icon: ImageVector, modifier: Modifier = Modifier, o
             Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val cover = album.cover
-            if (cover != null) {
-                MediaThumbnail(
-                    cover,
+            if (album.cover != null) {
+                AlbumCoverThumbnail(
+                    album.coverCandidates,
                     Modifier.size(48.dp).clip(RoundedCornerShape(DesignTokens.Radius.Sm)),
                     sizePx = 256,
                 )
@@ -1523,10 +1531,9 @@ fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) 
         ) {
             val cover = album.cover
             if (cover != null) {
-                // Video covers get a real frame via MediaThumbnail
-                // (never the black first frame); the play badge marks
-                // video albums at a glance.
-                MediaThumbnail(cover, Modifier.fillMaxSize(), sizePx = 384)
+                // Cover tries the first 12 items until one loads a real
+                // photo/frame (v0.5.1); play badge marks video albums.
+                AlbumCoverThumbnail(album.coverCandidates, Modifier.fillMaxSize(), sizePx = 384)
                 if (cover.isVideo) {
                     Box(
                         Modifier.align(Alignment.BottomStart)
@@ -1784,10 +1791,13 @@ fun AlbumDetailScreen(
                         selectedIds = selectedIds, onSelectionChange = onSelectionChange,
                         onOpen = onOpenViewer,
                         bottomPadding = DesignTokens.Space.BottomBarClearance,
+                        columnsValue = prefs.albumGridColumns,
+                        onColumnsChange = { prefs.updateAlbumColumns(it) },
                     )
                 }
             }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
             if (selectedIds.isNotEmpty()) {
                 SelectionBar(
@@ -1888,9 +1898,8 @@ fun AllAlbumsScreen(
                             Modifier.padding(DesignTokens.Space.Sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val rowCover = album.cover
-                            if (rowCover != null) {
-                                MediaThumbnail(rowCover, Modifier.size(56.dp)
+                            if (album.cover != null) {
+                                AlbumCoverThumbnail(album.coverCandidates, Modifier.size(56.dp)
                                     .clip(RoundedCornerShape(DesignTokens.Radius.Sm)),
                                     sizePx = 256)
                             } else {
@@ -1929,6 +1938,7 @@ fun AllAlbumsScreen(
                 }
             }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
             GlassTopBar(
                 backdrop = backdrop, title = "All albums",
@@ -1970,10 +1980,13 @@ fun TrashScreen(
                         selectedIds = selected, onSelectionChange = { selected = it },
                         onOpen = { _, _ -> actions.toast("Select items to restore or delete") },
                         groupByDay = false, bottomPadding = DesignTokens.Space.BottomBarClearance,
+                        columnsValue = prefs.albumGridColumns,
+                        onColumnsChange = { prefs.updateAlbumColumns(it) },
                     )
                 }
             }
         }
+        TopChromeScrim(Modifier.align(Alignment.TopCenter))
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding()) {
             if (selected.isNotEmpty()) {
                 GlassTopBar(

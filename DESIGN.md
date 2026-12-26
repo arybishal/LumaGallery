@@ -579,3 +579,14 @@ clear multi-selection / active search, then pop route, then non-Photos tab
 - 2026-12-26 — v0.1.0 initial locked design (Bishal's direct-build order;
   reference screenshots + Kyant Backdrop 2.0.2 liquid glass). Working name
   Luma Gallery, package com.bishalaryal.lumagallery.
+- 2026-12-26 — v0.5.1 (Bishal's video bc23027, 6 problems): chrome
+  scrims (TopChromeScrim/BottomChromeScrim in GlassElements, background
+  alpha 0.94/0.92, above recorded content, below glass bars) on every
+  tab/screen + viewer bars surfaceAlpha 0.86 — no ghost/double headers
+  through translucent glass; album/Favorites/Trash grid columns are a
+  separate persisted preference (default 3, Settings slider) from Photos
+  columns; thumbnail/viewer loading is a fallback chain (MediaStore ->
+  file decode ImageDecoder/BitmapFactory+EXIF -> retriever frames),
+  spinner while loading, retryable error, failures never cached, cache
+  key uri+modified; album covers try first 12 items; bottom clearance
+  audited (168dp token + nav inset >= nav 64 + margin 14 + 16 gap).

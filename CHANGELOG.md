@@ -3,6 +3,14 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.5.1 — 2026-12-26 (phone video fixes)
+- No more ghost/double headers: near-opaque chrome scrims behind the glass top bar on every tab/screen (Photos, Albums, More, Search status strip, album detail, All albums, Trash, Settings, Collage, Free up) and behind the floating bottom nav; viewer bars more opaque. Content no longer reads through the translucent glass while scrolling or during back gestures
+- Album/Favorites detail grid has its own column count (default 3, own pinch + Settings slider): pinching Photos to 12 columns no longer makes Favorites/albums microscopic; Trash and the Collage picker use the album count too
+- Viewer photos that never loaded (grey placeholder forever) fixed with a full decode chain: thumbnail preview, ImageDecoder (HEIF/AVIF/WebP/DNG preview), BitmapFactory sampled decode via stream then file descriptor, EXIF orientation, smaller-size and large-thumbnail fallbacks, auto-retry, loading spinner, and a clear "Couldn't load this photo — tap to retry" state
+- Grid thumbnails: photos now fall back to decoding the file sampled when MediaStore thumbnails fail; videos probe retriever frames at many timestamps via uri and file descriptor; failures auto-retry and are never cached (tap a failed thumb to retry); loading shows a subtle spinner; cache key includes uri + modified time
+- Album covers try the first 12 items until one loads a real photo/frame (OnePiece/Dark-style video albums no longer blank/clapper when an older item loads)
+- Bottom padding audited on Albums/Photos/Search/Trash/More/Settings/All albums/Collage/Free up: nav height + margin + 16dp gap + navigation inset everywhere (168dp clearance token + inset), album names clear the nav at scroll end
+
 ## v0.5.0 — 2026-12-26 (Pro Mode removed)
 - Pro Mode removed completely per Bishal: Simple|Pro toggle, Develop/Grade/Effects/Presets/Mask tabs, curves/HSL/color wheels/split toning, .cube LUT import, scopes, presets, history panel, XMP sidecar, batch sync, mask brush and the More → Creativity Pro Mode picker are gone
 - LibRaw RAW develop and its native library removed (smaller APK); RAW files keep the RAW badge and open on the embedded preview in the viewer/editor — Save writes a copy, the original RAW is never overwritten; a RAW file with no readable preview shows a clear message

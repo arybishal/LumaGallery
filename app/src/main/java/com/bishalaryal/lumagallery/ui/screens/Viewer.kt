@@ -158,7 +158,8 @@ fun ViewerScreen(
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .glassSurface(backdrop, RoundedCornerShape(0.dp))
+                    .glassSurface(backdrop, RoundedCornerShape(0.dp),
+                        surfaceAlpha = 0.86f, fallbackAlpha = 0.96f) // v0.5.1: no ghost header through viewer bars
                     .statusBarsPadding()
                     .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Xs),
                 verticalAlignment = Alignment.CenterVertically,
@@ -192,7 +193,8 @@ fun ViewerScreen(
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .glassSurface(backdrop, RoundedCornerShape(0.dp))
+                    .glassSurface(backdrop, RoundedCornerShape(0.dp),
+                        surfaceAlpha = 0.86f, fallbackAlpha = 0.96f) // v0.5.1: no ghost header through viewer bars
                     .navigationBarsPadding()
                     .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
                 verticalAlignment = Alignment.CenterVertically,

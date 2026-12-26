@@ -20,7 +20,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -150,6 +154,40 @@ fun GlassCard(
         .border(1.dp, colors.glassBorder, shape)
     if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
     Box(m) { content() }
+}
+
+/**
+ * Opaque chrome scrims (v0.5.1 ghost-header fix). There is no navigation
+ * crossfade in this app; the "double header" Bishal filmed is content
+ * (date headers, album names) showing THROUGH the translucent glass bars
+ * (surface alpha 0.42) while scrolling / during the system back gesture.
+ * A near-opaque app-background strip sits above the recorded content
+ * layer and below the glass bar, so exactly one header is ever readable.
+ * Place as a sibling above layerBackdrop content, below the bar.
+ */
+@Composable
+fun TopChromeScrim(modifier: Modifier = Modifier) {
+    val colors = LocalLumaColors.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        modifier.fillMaxWidth()
+            .height(statusTop + DesignTokens.Space.TopBarClearance)
+            .background(colors.background.copy(alpha = 0.94f)),
+    )
+}
+
+@Composable
+fun BottomChromeScrim(modifier: Modifier = Modifier) {
+    val colors = LocalLumaColors.current
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(
+        modifier.fillMaxWidth()
+            .height(
+                navBottom + DesignTokens.Size.BottomBarHeight +
+                    DesignTokens.Size.BottomBarMarginBottom + DesignTokens.Space.Md
+            )
+            .background(colors.background.copy(alpha = 0.92f)),
+    )
 }
 
 data class TabItem(val label: String, val icon: ImageVector)

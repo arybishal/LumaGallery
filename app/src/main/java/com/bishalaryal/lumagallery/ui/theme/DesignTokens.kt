@@ -111,7 +111,7 @@ object DesignTokens {
         val Lg = 20.dp; val Xl = 24.dp; val Xxl = 32.dp
         val ScreenPadding = 16.dp
         val GridGap = 3.dp
-        val BottomBarClearance = 168.dp       // nav 64 + margin 14 + gesture inset + gap; v0.1.3: More Tools still hid behind nav on Bishal's phone at 128
+        val BottomBarClearance = 168.dp       // >= nav 64 + margin 14 + 16 gap (94) + headroom; every scroll screen adds nav inset on top (v0.5.1 audit)
         val TopBarClearance = 76.dp
     }
 
