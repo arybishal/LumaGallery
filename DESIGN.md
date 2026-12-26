@@ -492,7 +492,36 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   optional GitHub update check/download (v0.1.2, toggleable) and the
   one-time ML Kit model download; photos never leave the phone.
 
+
+## Pro Mode (v0.3.0, Phase 1 — Bishal approved 26 Dec 2026)
+- Placement: editor top **Simple | Pro** pill toggle (grey chip bg,
+  selected EditorYellow + black text). Simple = existing 6-tab reference
+  editor unchanged. Pro swaps bottom tabs to **Develop | Grade | Effects |
+  Presets** (4 tabs, roomy, yellow selected pill). More → Creativity →
+  Pro Mode opens a photo-picker grid into Pro (RAW badge on RAW files).
+- RAW/DNG opens straight in Pro with a visible honest note: grading the
+  rendered preview only, true RAW develop is Phase 2 (LibRaw). Undecodable
+  RAW shows a clear message, never a fake editor.
+- Pro panels: flat editor background (no glass panel inside editor),
+  dropdown groups (White Balance/Tone/Presence/Detail/Lens; Curves/HSL/
+  Wheels/Split; LUT/B&W/Film), grey chips, yellow selected, minimalist
+  sliders with value right. Curves card with grid/diagonal/points; wheels
+  are hue discs with puck; HSL color dots with yellow ring.
+- Scopes row chips (Histogram/Parade/Clipping/Split) above panel;
+  histogram+parade render under preview in dark translucent cards;
+  clipping paints red/blue on preview; split drag handle yellow.
+- Export dialog: JPEG quality slider (+EXIF copy note) / PNG / TIFF 16-bit
+  chips; Save in Pro opens Export. Back: Pro → Simple is one step, then
+  discard-confirm/exit. Undo/redo act on the active mode.
+- Pipeline (own code, offline): spatial NR/texture/clarity/sharpness,
+  per-pixel tone/WB/HSL/wheels/split/curves/LUT/B&W/fade/halation/
+  vignette/grain; preview downscaled+debounced, export tiled strips.
+
 ## Changelog
+- 2026-12-26 — v0.3.0 Pro Mode Phase 1 (Bishal approved): Simple|Pro
+  toggle, Develop/Grade/Effects/Presets, curves/HSL/wheels/split/LUT
+  import+looks/scopes/presets+batch/JPEG-PNG-TIFF export, More picker,
+  RAW honest Phase 2 note. Pro Mode section above.
 - 2026-12-26 — v0.2.1 (Bishal's phone problems, all fixed together):
   update card frosted/readable, feature lines never clip; pinch grid
   continuous-scale smooth, stable headers; Albums pinned/counts/video

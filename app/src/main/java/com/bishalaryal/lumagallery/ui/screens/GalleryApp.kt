@@ -159,7 +159,8 @@ sealed interface Route {
     data class AlbumDetail(val albumId: String, val title: String) : Route
     data object AllAlbums : Route
     data class Viewer(val itemIds: List<Long>, val index: Int, val slideshow: Boolean = false) : Route
-    data class Editor(val itemId: Long) : Route
+    data class Editor(val itemId: Long, val pro: Boolean = false) : Route
+    data object ProPicker : Route
     data object Collage : Route
     data object FreeUp : Route
     data object Settings : Route
@@ -446,10 +447,13 @@ fun GalleryApp(prefs: Prefs) {
                 if (item == null) {
                     LaunchedEffect(Unit) { goBack() }
                 } else {
-                    EditorScreen(item, prefs, actions, onBack = { goBack() })
+                    EditorScreen(item, prefs, actions, onBack = { goBack() }, startInPro = r.pro)
                 }
             }
             is Route.Collage -> CollageScreen(items, prefs, actions, onBack = { goBack() })
+            is Route.ProPicker -> ProPickerScreen(items, actions,
+                onBack = { goBack() },
+                onPick = { navigateTo(Route.Editor(it.id, pro = true)) })
             is Route.FreeUp -> FreeUpScreen(items, prefs, actions,
                 onBack = { goBack() },
                 onOpenAlbum = { navigateTo(Route.AlbumDetail(it, "Screenshots")) })
@@ -1647,6 +1651,9 @@ private fun MoreTab(
         item {
             CleanCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
                 Column {
+                    SettingRow(Icons.Filled.Tune, "Pro Mode",
+                        subtitle = "Professional grading — curves, HSL, LUTs, presets",
+                        onClick = { navigate(Route.ProPicker) })
                     SettingRow(Icons.Filled.GridView, "Collage",
                         subtitle = "Combine 2–6 photos",
                         onClick = { navigate(Route.Collage) })

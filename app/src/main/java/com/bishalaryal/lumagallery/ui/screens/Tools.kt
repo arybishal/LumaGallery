@@ -8,6 +8,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -454,5 +455,87 @@ fun FreeUpScreen(
                 )
             }
         }
+    }
+}
+
+// ---------------- Pro Mode picker (v0.3.0) ----------------
+
+/** More -> Creativity -> Pro Mode: pick a photo, opens editor in Pro. */
+@Composable
+fun ProPickerScreen(
+    items: List<MediaItem>,
+    actions: Actions,
+    onBack: () -> Unit,
+    onPick: (MediaItem) -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    val photos = remember(items) { items.filter { !it.isVideo } }
+    val backdrop = rememberLayerBackdrop {
+        val bg = colors.background
+        drawRect(bg)
+        drawContent()
+    }
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.statusBarsPadding()
+                    .height(DesignTokens.Space.TopBarClearance))
+                Text(
+                    "Pick a photo for Pro Mode",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(
+                        horizontal = DesignTokens.Space.ScreenPadding),
+                )
+                Text(
+                    "Curves, HSL, color wheels, LUTs, scopes and presets. " +
+                        "RAW files open with a Phase 2 note.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceMuted,
+                    modifier = Modifier.padding(
+                        horizontal = DesignTokens.Space.ScreenPadding,
+                        vertical = DesignTokens.Space.Xs),
+                )
+                if (photos.isEmpty()) {
+                    EmptyState(Icons.Filled.PhotoLibrary, "No photos yet",
+                        "Pro Mode needs photos on this phone.")
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(DesignTokens.Space.Xs),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(photos, key = { it.id }) { item ->
+                            Box(Modifier.aspectRatio(1f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onPick(item) }) {
+                                MediaThumbnail(item, Modifier.fillMaxSize(),
+                                    sizePx = 384)
+                                if (isRawFile(item.name, item.mimeType)) {
+                                    Text("RAW",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.Black,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(DesignTokens.Editor.SelectedYellow)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GlassTopBar(
+            backdrop = backdrop, title = "Pro Mode",
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            navigation = {
+                BarIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
+                    onClick = onBack)
+            },
+        )
     }
 }

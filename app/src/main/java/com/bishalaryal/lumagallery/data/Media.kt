@@ -203,7 +203,25 @@ object MediaRepository {
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             var bmp = context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opts)
-            } ?: return null
+            }
+            if (bmp == null && Build.VERSION.SDK_INT >= 28) {
+                // DNG/RAW rendered preview + HEIF via platform ImageDecoder.
+                // This is a rendered image only — true RAW develop is Phase 2.
+                bmp = try {
+                    val src = android.graphics.ImageDecoder.createSource(
+                        context.contentResolver, uri)
+                    android.graphics.ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        val scale = maxDimension.toFloat() /
+                            maxOf(info.size.width, info.size.height)
+                        if (scale < 1f) decoder.setTargetSize(
+                            (info.size.width * scale).toInt().coerceAtLeast(1),
+                            (info.size.height * scale).toInt().coerceAtLeast(1))
+                        decoder.allocator =
+                            android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } catch (_: Exception) { null }
+            }
+            if (bmp == null) return null
             // Apply EXIF orientation
             try {
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -316,6 +334,154 @@ object MediaRepository {
             try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) { }
             null
         }
+    }
+
+
+    /**
+     * Pro Mode export (v0.3.0): JPEG (quality) / PNG / TIFF 16-bit uncompressed.
+     * EXIF copied for JPEG where possible. Original never overwritten.
+     */
+    fun saveProExport(
+        context: Context, bitmap: Bitmap, format: String, jpegQuality: Int,
+        exifSourceUri: Uri?,
+    ): Uri? {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val (ext, mime) = when (format) {
+            "PNG" -> "png" to "image/png"
+            "TIFF" -> "tif" to "image/tiff"
+            else -> "jpg" to "image/jpeg"
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "LumaPro_$stamp.$ext")
+            put(MediaStore.Images.Media.MIME_TYPE, mime)
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Luma Gallery")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = context.contentResolver.insert(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        return try {
+            val ok = context.contentResolver.openOutputStream(uri)?.use { out ->
+                when (format) {
+                    "PNG" -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    "TIFF" -> { writeTiff16(bitmap, out); true }
+                    else -> bitmap.compress(Bitmap.CompressFormat.JPEG,
+                        jpegQuality.coerceIn(40, 100), out)
+                }
+            } ?: false
+            if (!ok) throw IllegalStateException("write failed")
+            if (format == "JPEG" && exifSourceUri != null) {
+                copyExif(context, exifSourceUri, uri)
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+            }
+            uri
+        } catch (e: Exception) {
+            try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) { }
+            null
+        }
+    }
+
+    private fun copyExif(context: Context, from: Uri, to: Uri) {
+        try {
+            val tags = listOf(
+                ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+                ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME,
+                ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER,
+                ExifInterface.TAG_ISO_SPEED_RATINGS, ExifInterface.TAG_FOCAL_LENGTH,
+                ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
+                ExifInterface.TAG_SOFTWARE,
+            )
+            val src = context.contentResolver.openInputStream(from)?.use { ExifInterface(it) }
+                ?: return
+            context.contentResolver.openFileDescriptor(to, "rw")?.use { fd ->
+                val dst = ExifInterface(fd.fileDescriptor)
+                for (tag in tags) src.getAttribute(tag)?.let { dst.setAttribute(tag, it) }
+                src.latLong?.let { dst.setLatLong(it[0], it[1]) }
+                dst.setAttribute(ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL.toString())
+                dst.saveAttributes()
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** Minimal uncompressed TIFF, 16 bits/sample RGB, little-endian, strips. */
+    private fun writeTiff16(bitmap: Bitmap, out: java.io.OutputStream) {
+        val w = bitmap.width; val h = bitmap.height
+        val rowsPerStrip = 256
+        val stripCount = (h + rowsPerStrip - 1) / rowsPerStrip
+        val bytesPerRow = w * 3 * 2
+        // Layout: header(8) + IFD + extra arrays + strip data
+        val entryCount = 12
+        val ifdSize = 2 + entryCount * 12 + 4
+        var extraOffset = 8 + ifdSize
+        fun align4(v: Int) = (v + 3) and -4
+        val bitsOffset = extraOffset; extraOffset += 6
+        val stripOffsetsArray = align4(extraOffset); extraOffset = stripOffsetsArray + stripCount * 4
+        val stripCountsArray = align4(extraOffset); extraOffset = stripCountsArray + stripCount * 4
+        val xResOffset = align4(extraOffset); extraOffset = xResOffset + 8
+        val yResOffset = extraOffset; extraOffset += 8
+        val dataStart = align4(extraOffset)
+        val stripOffsets = IntArray(stripCount) { i ->
+            dataStart + i * rowsPerStrip * bytesPerRow }
+        val stripCounts = IntArray(stripCount) { i ->
+            minOf(rowsPerStrip, h - i * rowsPerStrip) * bytesPerRow }
+
+        val buf = java.io.ByteArrayOutputStream()
+        fun u16(v: Int) { buf.write(v and 0xFF); buf.write((v shr 8) and 0xFF) }
+        fun u32(v: Int) { for (s in 0..24 step 8) buf.write((v shr s) and 0xFF) }
+        buf.write('I'.code); buf.write('I'.code); u16(42); u32(8)
+        u16(entryCount)
+        fun entry(tag: Int, type: Int, count: Int, value: Int) {
+            u16(tag); u16(type); u32(count); u32(value)
+        }
+        entry(256, 4, 1, w)                       // ImageWidth LONG
+        entry(257, 4, 1, h)                       // ImageLength
+        entry(258, 3, 3, bitsOffset)              // BitsPerSample SHORT x3
+        entry(259, 3, 1, 1)                       // Compression none
+        entry(262, 3, 1, 2)                       // Photometric RGB
+        entry(273, 4, stripCount,
+            if (stripCount == 1) stripOffsets[0] else stripOffsetsArray) // StripOffsets
+        entry(277, 3, 1, 3)                       // SamplesPerPixel
+        entry(278, 4, 1, rowsPerStrip)            // RowsPerStrip
+        entry(279, 4, stripCount,
+            if (stripCount == 1) stripCounts[0] else stripCountsArray)   // StripByteCounts
+        entry(282, 5, 1, xResOffset)              // XResolution RATIONAL
+        entry(283, 5, 1, yResOffset)              // YResolution
+        entry(296, 3, 1, 2)                       // ResolutionUnit inch
+        u32(0)                                    // next IFD
+        while (buf.size() < bitsOffset) buf.write(0)
+        u16(16); u16(16); u16(16)
+        while (buf.size() < stripOffsetsArray) buf.write(0)
+        if (stripCount > 1) stripOffsets.forEach { u32(it) }
+        while (buf.size() < stripCountsArray) buf.write(0)
+        if (stripCount > 1) stripCounts.forEach { u32(it) }
+        while (buf.size() < xResOffset) buf.write(0)
+        u32(300); u32(1)                          // 300 dpi
+        u32(300); u32(1)
+        while (buf.size() < dataStart) buf.write(0)
+        out.write(buf.toByteArray())
+        val row = IntArray(w)
+        val rowBytes = ByteArray(bytesPerRow)
+        for (y in 0 until h) {
+            bitmap.getPixels(row, 0, w, 0, y, w, 1)
+            var o = 0
+            for (x in 0 until w) {
+                val p = row[x]
+                for (shift in intArrayOf(16, 8, 0)) {
+                    val v = (p shr shift) and 0xFF
+                    val v16 = (v shl 8) or v
+                    rowBytes[o++] = (v16 and 0xFF).toByte()
+                    rowBytes[o++] = ((v16 shr 8) and 0xFF).toByte()
+                }
+            }
+            out.write(rowBytes)
+        }
+        out.flush()
     }
 
     /** IntentSender for system trash/delete confirmation (API 30+), else null. */

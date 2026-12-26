@@ -3,6 +3,16 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.3.0 — 2026-12-26 (Pro Mode Phase 1: professional grading)
+- Editor top Simple | Pro toggle — Simple editor unchanged; Pro tabs: Develop / Grade / Effects / Presets
+- Develop: exposure (±2 EV), contrast, highlights, shadows, whites, blacks, Temp/Tint (JPEG approximation, labeled), texture, clarity, dehaze, vibrance, saturation, sharpness, noise reduction, vignette, grain
+- Grade: Curves editor (RGB + R/G/B, tap add / drag / long-press delete), HSL 8 colors, Lift/Gamma/Gain color wheels + luminance, split toning
+- Effects: import .cube 3D LUTs (trilinear, intensity) + 8 own built-in film looks, Black & White mixer, fade, halation
+- Scopes: RGB histogram, RGB parade, clipping indicators, split before/after slider + hold compare
+- Presets: 8 built-in, save/rename/delete your own, import/export JSON, batch apply to up to 30 photos (copies only)
+- Export: JPEG with quality slider + EXIF copied, PNG, 16-bit TIFF; original never overwritten; full-res tiled grading
+- More → Creativity → Pro Mode photo picker; RAW/DNG files open in Pro with honest Phase 2 note (grading on rendered preview only — true RAW develop comes in Phase 2)
+
 ## v0.2.1 — 2026-12-26 (phone-feedback fixes)
 - Update card is frosted and readable over any photo; feature lines never clip or overlap the dots
 - Pinch zoom grid is butter smooth — no jumping thumbnails, flickering date headers or blank gaps

@@ -947,7 +947,8 @@ private fun EditorChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> Unit) {
+fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> Unit,
+    startInPro: Boolean = false) {
     val context = LocalContext.current
     val colors = LocalLumaColors.current
     val scope = rememberCoroutineScope()
@@ -958,6 +959,21 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     var future by remember(item.id) { mutableStateOf<List<EditState>>(emptyList()) }
     var lastCommitted by remember(item.id) { mutableStateOf(EditState()) }
     var tab by remember { mutableIntStateOf(0) } // 0 crop 1 AI edit 2 adjust 3 filter 4 watermark 5 markup
+    // Pro Mode Phase 1 (v0.3.0): Simple|Pro toggle; RAW opens straight in Pro.
+    val rawFile = isRawFile(item.name, item.mimeType)
+    var proMode by remember(item.id) { mutableStateOf(startInPro || rawFile) }
+    var proTab by remember { mutableIntStateOf(0) } // 0 Develop 1 Grade 2 Effects 3 Presets
+    var proSettings by remember(item.id) { mutableStateOf(ProSettings()) }
+    var proPast by remember(item.id) { mutableStateOf<List<ProSettings>>(emptyList()) }
+    var proFuture by remember(item.id) { mutableStateOf<List<ProSettings>>(emptyList()) }
+    var proCommitted by remember(item.id) { mutableStateOf(ProSettings()) }
+    var showHistogram by remember { mutableStateOf(false) }
+    var showParade by remember { mutableStateOf(false) }
+    var showClipping by remember { mutableStateOf(false) }
+    var splitCompare by remember { mutableStateOf(false) }
+    var splitFraction by remember { mutableFloatStateOf(0.5f) }
+    var exportOpen by remember { mutableStateOf(false) }
+    var sourceLoaded by remember(item.id) { mutableStateOf(false) }
     var subjectMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
     var hairMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
     var tapMask by remember(item.id) { mutableStateOf<SubjectMask?>(null) }
@@ -973,11 +989,36 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     var detailsOpen by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     // One Back = one step (v0.1.3): unsaved edits ask first, then leave editor.
-    val hasUnsavedEdits = state != EditState()
+    val hasUnsavedEdits = state != EditState() || !proSettings.isDefault
     fun requestClose() {
         if (hasUnsavedEdits) confirmDiscard = true else onBack()
     }
-    BackHandler { requestClose() }
+    // One Back = one step: Pro -> Simple first, then discard/exit.
+    BackHandler { if (proMode) proMode = false else requestClose() }
+    fun proCommit() {
+        if (proSettings != proCommitted) {
+            proPast = proPast + proCommitted; proFuture = emptyList()
+            proCommitted = proSettings
+        }
+    }
+    fun proUpdate(new: ProSettings, commitNow: Boolean = true) {
+        if (commitNow) {
+            proPast = proPast + proSettings; proFuture = emptyList()
+            proSettings = new; proCommitted = new
+        } else proSettings = new
+    }
+    fun proUndo() {
+        if (proPast.isEmpty()) return
+        proFuture = listOf(proSettings) + proFuture
+        proSettings = proPast.last(); proPast = proPast.dropLast(1)
+        proCommitted = proSettings
+    }
+    fun proRedo() {
+        if (proFuture.isEmpty()) return
+        proPast = proPast + proSettings
+        proSettings = proFuture.first(); proFuture = proFuture.drop(1)
+        proCommitted = proSettings
+    }
 
     fun commit() {
         if (state != lastCommitted) {
@@ -997,17 +1038,20 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         }
     }
     fun undo() {
+        if (proMode) { proUndo(); return }
         if (past.isEmpty()) return
         future = listOf(state) + future
         state = past.last(); past = past.dropLast(1); lastCommitted = state
     }
     fun redo() {
+        if (proMode) { proRedo(); return }
         if (future.isEmpty()) return
         past = past + state
         state = future.first(); future = future.drop(1); lastCommitted = state
     }
-    fun resetAll() = update(EditState())
+    fun resetAll() { if (proMode) proUpdate(ProSettings()) else update(EditState()) }
     fun save() {
+        if (proMode) { exportOpen = true; return }
         val src = source ?: return
         if (saving) return
         saving = true
@@ -1034,10 +1078,34 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     }
 
 
+    fun proExport(format: String, quality: Int) {
+        if (saving) return
+        saving = true; exportOpen = false
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                // Full-res where memory allows (6000px cap), tiled grading.
+                val full = MediaRepository.loadBitmap(context, item.uri, 6000)
+                    ?: source ?: return@withContext null
+                val base = if (state == EditState()) full else applyPipeline(
+                    full, state, applyCrop = true, mask = subjectMask,
+                    faces = faceBoxes, bgBitmap = bgBitmap, hairMask = hairMask,
+                    tapMask = tapMask, context = context)
+                val graded = applyProTiled(base, proSettings, context)
+                MediaRepository.saveProExport(context, graded, format, quality, item.uri)
+            }
+            saving = false
+            if (uri != null) {
+                actions.toast("Pro $format copy saved to Pictures/Luma Gallery")
+                actions.refresh(); onBack()
+            } else actions.toast("Could not save. Check storage permission.")
+        }
+    }
+
     LaunchedEffect(item.id) {
         source = withContext(Dispatchers.IO) {
             MediaRepository.loadBitmap(context, item.uri, 2048)
         }
+        sourceLoaded = true
     }
     // Preview at reduced size for responsiveness; Save uses full source.
     val previewSource = remember(source) {
@@ -1284,7 +1352,32 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                 hairMask = hairMask, tapMask = tapMask, context = context)
         }
     }
-    val displayBitmap = if (comparing) previewSource else preview
+    // Pro preview: grade on top of Simple result (cached base), debounced.
+    var proBase by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(previewSource, state, subjectMask, faceBoxes, bgBitmap, hairMask, tapMask) {
+        val src = previewSource ?: run { proBase = null; return@LaunchedEffect }
+        proBase = if (state == EditState()) src else withContext(Dispatchers.Default) {
+            applyPipeline(src, state, applyCrop = true, mask = subjectMask,
+                faces = faceBoxes, bgBitmap = bgBitmap, hairMask = hairMask,
+                tapMask = tapMask, context = context)
+        }
+    }
+    var proPreview by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(proBase, proSettings) {
+        val base = proBase ?: run { proPreview = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(50)
+        proPreview = withContext(Dispatchers.Default) {
+            if (proSettings.isDefault) base else applyPro(base, proSettings, context)
+        }
+    }
+    val clippingBmp = remember(proPreview, showClipping) {
+        if (showClipping) proPreview?.let { clippingOverlay(it) } else null
+    }
+    val displayBitmap = when {
+        comparing -> previewSource
+        proMode -> proPreview
+        else -> preview
+    }
 
     if (confirmDiscard) {
         AlertDialog(
@@ -1292,7 +1385,8 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             title = { Text("Discard edits?") },
             text = { Text("You have unsaved edits. Save a copy first, or discard them?") },
             confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; save() }) { Text("Save copy") }
+                TextButton(onClick = { confirmDiscard = false; save() }) {
+                    Text(if (proMode) "Export copy" else "Save copy") }
             },
             dismissButton = {
                 Row {
@@ -1318,11 +1412,31 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                 .background(colors.onSurfaceMuted.copy(alpha = 0.4f)))
             Spacer(Modifier.width(DesignTokens.Space.Xs))
             BarIconButton(Icons.AutoMirrored.Filled.Undo, "Undo",
-                tint = if (past.isEmpty()) colors.onSurfaceMuted.copy(alpha = 0.4f)
+                tint = if ((if (proMode) proPast else past).isEmpty())
+                    colors.onSurfaceMuted.copy(alpha = 0.4f)
                     else colors.onSurface) { undo() }
             BarIconButton(Icons.AutoMirrored.Filled.Redo, "Redo",
-                tint = if (future.isEmpty()) colors.onSurfaceMuted.copy(alpha = 0.4f)
+                tint = if ((if (proMode) proFuture else future).isEmpty())
+                    colors.onSurfaceMuted.copy(alpha = 0.4f)
                     else colors.onSurface) { redo() }
+            Spacer(Modifier.weight(1f))
+            // Simple | Pro pill toggle (v0.3.0)
+            Row(Modifier.clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                .background(editorChipBg(colors.dark))
+                .padding(3.dp)) {
+                listOf(false to "Simple", true to "Pro").forEach { (isPro, label) ->
+                    Text(label, fontSize = 13.sp,
+                        fontWeight = if (proMode == isPro) FontWeight.SemiBold
+                            else FontWeight.Normal,
+                        color = if (proMode == isPro) Color.Black else colors.onSurface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                            .background(if (proMode == isPro) EditorYellow
+                                else Color.Transparent)
+                            .clickable(role = Role.Tab) { proMode = isPro }
+                            .padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 if (saving) "Saving…" else "Save",
@@ -1334,7 +1448,8 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             Box {
                 BarIconButton(Icons.Filled.MoreVert, "More options") { menuOpen = true }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("Save as copy") },
+                    DropdownMenuItem(text = { Text(
+                        if (proMode) "Export as…" else "Save as copy") },
                         onClick = { menuOpen = false; save() })
                     DropdownMenuItem(text = { Text("Details") },
                         onClick = { menuOpen = false; detailsOpen = true })
@@ -1351,20 +1466,36 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             contentAlignment = Alignment.Center,
         ) {
             val bmp = displayBitmap
-            if (bmp == null) {
+            if (bmp == null && sourceLoaded && source == null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(DesignTokens.Space.Lg)) {
+                    Text(if (rawFile) "RAW preview could not be decoded"
+                        else "Photo could not be opened",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(DesignTokens.Space.Sm))
+                    Text(if (rawFile)
+                        "True RAW develop is coming in Pro Mode Phase 2. " +
+                        "This file's preview is not readable by Android, so " +
+                        "grading is not available for it yet."
+                        else "Try another photo.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
+                }
+            } else if (bmp == null) {
                 CircularProgressIndicator(color = EditorYellow)
-            } else if (tab == 0 && !comparing) {
+            } else if (!proMode && tab == 0 && !comparing) {
                 CropPreview(bmp, state,
                     onCropChange = { update(it, commitNow = false) },
                     onCropFinished = { commit() })
-            } else if (tab == 5 && !comparing) {
+            } else if (!proMode && tab == 5 && !comparing) {
                 MarkupPreview(bmp, state,
                     update = { newState, commitNow -> update(newState, commitNow) },
                     modifier = Modifier.fillMaxSize())
             } else {
                 Image(bitmap = bmp.asImageBitmap(), contentDescription = "Edited photo preview",
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                if (tab == 1 && aiTool != "None" && !comparing) {
+                if (!proMode && tab == 1 && aiTool != "None" && !comparing) {
                     AiTouchOverlay(bmp, aiTool,
                         onTap = { nx, ny -> runTapSelect(nx, ny) },
                         onEraserStroke = { points ->
@@ -1375,13 +1506,80 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
                             actions.toast("Erasing… preview updates in a moment")
                         })
                 }
+                // Pro split compare + clipping overlay (fit-rect aligned)
+                if (proMode && !comparing && (splitCompare || clippingBmp != null)) {
+                    val original = proBase
+                    Canvas(Modifier.fillMaxSize()
+                        .pointerInput(splitCompare) {
+                            if (splitCompare) detectDragGestures { change, _ ->
+                                splitFraction = (change.position.x / size.width)
+                                    .coerceIn(0.02f, 0.98f)
+                            }
+                        }) {
+                        val rect = fitRect(size.width, size.height, bmp.width, bmp.height)
+                        val left = rect[0]; val top = rect[1]
+                        val dw = rect[2]; val dh = rect[3]
+                        if (splitCompare && original != null) {
+                            val splitX = left + dw * splitFraction
+                            val srcW = (original.width * splitFraction).toInt()
+                                .coerceIn(1, original.width)
+                            drawImage(original.asImageBitmap(),
+                                srcOffset = androidx.compose.ui.unit.IntOffset(0, 0),
+                                srcSize = androidx.compose.ui.unit.IntSize(srcW, original.height),
+                                dstOffset = androidx.compose.ui.unit.IntOffset(
+                                    left.toInt(), top.toInt()),
+                                dstSize = androidx.compose.ui.unit.IntSize(
+                                    (dw * splitFraction).toInt().coerceAtLeast(1), dh.toInt()))
+                            drawLine(EditorYellow, Offset(splitX, top),
+                                Offset(splitX, top + dh), strokeWidth = 3f)
+                            drawCircle(EditorYellow, 16f,
+                                Offset(splitX, top + dh / 2f))
+                        }
+                        clippingBmp?.let { clip ->
+                            drawImage(clip.asImageBitmap(),
+                                dstOffset = androidx.compose.ui.unit.IntOffset(
+                                    left.toInt(), top.toInt()),
+                                dstSize = androidx.compose.ui.unit.IntSize(
+                                    dw.toInt(), dh.toInt()))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pro overlays: RAW note, scopes, clipping, split compare
+        if (proMode && rawFile) {
+            Text("RAW file — grading the rendered preview. True RAW develop: Phase 2.",
+                fontSize = 11.sp, color = colors.onSurfaceMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = DesignTokens.Space.Md, vertical = 2.dp))
+        }
+        if (proMode && (showHistogram || showParade || showClipping || splitCompare)) {
+            // overlay row sits under preview; scopes read the graded preview
+            Row(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.Md),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showHistogram) HistogramScope(proPreview,
+                    Modifier.weight(1f).height(84.dp))
+                if (showParade) ParadeScope(proPreview,
+                    Modifier.weight(1f).height(84.dp))
             }
         }
 
         // Compare-original (press and hold) on Adjust/Filter/Markup
-        if (tab in 1..5) {
+        if (proMode || tab in 1..5) {
             Row(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.Md),
-                horizontalArrangement = Arrangement.End) {
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically) {
+                if (proMode) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ProChip("Histogram", showHistogram) { showHistogram = !showHistogram }
+                        ProChip("Parade", showParade) { showParade = !showParade }
+                        ProChip("Clipping", showClipping) { showClipping = !showClipping }
+                        ProChip("Split", splitCompare) { splitCompare = !splitCompare }
+                    }
+                }
                 Box(
                     Modifier.size(44.dp)
                         .pointerInput(Unit) {
@@ -1402,7 +1600,13 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
 
         // Tab panels + tab bar: flat on the editor background (no glass panel)
         Column(Modifier.fillMaxWidth().padding(bottom = DesignTokens.Space.Sm)) {
-        when (tab) {
+        if (proMode) {
+            ProPanel(tab = proTab, settings = proSettings,
+                update = { new, commitNow -> proUpdate(new, commitNow) },
+                commit = { proCommit() },
+                toast = { actions.toast(it) },
+                onBatchDone = { actions.refresh() })
+        } else when (tab) {
             0 -> CropPanel(state, previewSource, ::update, { commit() }, ::resetAll)
             1 -> AiPanel(
                 state = state, busy = aiBusy, aiTool = aiTool,
@@ -1485,9 +1689,10 @@ cutoutModuleReady = false,
                 .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("Crop", "AI Edit", "Adjust", "Filter", "Watermark", "Markup")
+            (if (proMode) listOf("Develop", "Grade", "Effects", "Presets")
+             else listOf("Crop", "AI Edit", "Adjust", "Filter", "Watermark", "Markup"))
                 .forEachIndexed { i, label ->
-                val selected = tab == i
+                val selected = (if (proMode) proTab else tab) == i
                 Text(
                     label,
                     fontSize = 11.sp, letterSpacing = (-0.3).sp,
@@ -1497,7 +1702,7 @@ cutoutModuleReady = false,
                     modifier = Modifier.weight(1f)
                         .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
                         .background(if (selected) EditorYellow else Color.Transparent)
-                        .clickable(role = Role.Tab) { tab = i }
+                        .clickable(role = Role.Tab) { if (proMode) proTab = i else tab = i }
                         .padding(horizontal = 2.dp, vertical = DesignTokens.Space.Sm),
                 )
             }
@@ -1505,6 +1710,50 @@ cutoutModuleReady = false,
         } // Column: tab panel + bottom tabs
     }
 
+    if (exportOpen) {
+        var format by remember { mutableStateOf("JPEG") }
+        var quality by remember { mutableFloatStateOf(95f) }
+        AlertDialog(onDismissRequest = { exportOpen = false },
+            title = { Text("Export Pro copy") },
+            text = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("JPEG", "PNG", "TIFF").forEach { f ->
+                            ProChip(f, format == f) { format = f }
+                        }
+                    }
+                    Spacer(Modifier.height(DesignTokens.Space.Sm))
+                    if (format == "JPEG") {
+                        Text("JPEG quality: ${quality.roundToInt()}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface)
+                        LumaSlider(quality, { quality = it },
+                            Modifier.fillMaxWidth(), 40f..100f)
+                        Text("Camera EXIF is copied where possible.",
+                            fontSize = 12.sp, color = colors.onSurfaceMuted)
+                    } else if (format == "TIFF") {
+                        Text("16-bit uncompressed TIFF. Large file, best for " +
+                            "further editing/printing.",
+                            fontSize = 12.sp, color = colors.onSurfaceMuted)
+                    } else {
+                        Text("Lossless PNG.",
+                            fontSize = 12.sp, color = colors.onSurfaceMuted)
+                    }
+                    Spacer(Modifier.height(DesignTokens.Space.Xs))
+                    Text("Saved as a new copy in Pictures/Luma Gallery. " +
+                        "Original is never overwritten.",
+                        fontSize = 12.sp, color = colors.onSurfaceMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { proExport(format, quality.roundToInt()) }) {
+                    Text("Export")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportOpen = false }) { Text("Cancel") }
+            })
+    }
     ocrText?.let { text ->
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
