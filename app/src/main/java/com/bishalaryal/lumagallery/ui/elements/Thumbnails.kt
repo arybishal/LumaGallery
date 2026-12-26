@@ -187,13 +187,11 @@ fun MediaThumbnail(
                     }
                 }
                 if (bmp == null && !item.isVideo &&
-                    com.bishalaryal.lumagallery.ui.screens.isRawFile(
+                    com.bishalaryal.lumagallery.data.isRawFile(
                         item.name, item.mimeType)) {
-                    // RAW grid thumb: embedded preview via LibRaw.
-                    val file = com.bishalaryal.lumagallery.data.RawEngine
-                        .copyToCache(context, item.uri, item.name)
-                    if (file != null) bmp = com.bishalaryal.lumagallery.data
-                        .RawEngine.embeddedPreview(file.absolutePath)
+                    // RAW grid thumb: platform-rendered embedded preview
+                    // (DNG via ImageDecoder); other RAW shows placeholder.
+                    bmp = MediaRepository.loadBitmap(context, item.uri, 512)
                 }
                 bmp
             }
@@ -232,7 +230,7 @@ fun MediaThumbnail(
                 modifier = Modifier.fillMaxSize(0.38f),
             )
         }
-        if (!item.isVideo && com.bishalaryal.lumagallery.ui.screens
+        if (!item.isVideo && com.bishalaryal.lumagallery.data
                 .isRawFile(item.name, item.mimeType)) {
             Text("RAW", fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 color = Color.Black,

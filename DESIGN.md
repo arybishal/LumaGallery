@@ -496,47 +496,26 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   one-time ML Kit model download; photos never leave the phone.
 
 
-## Pro Mode (v0.3.0 Phase 1 grade; v0.4.0 Phase 2 RAW + Phase 3 — Bishal approved 26 Dec 2026)
-- Placement: editor top **Simple | Pro** pill toggle (grey chip bg,
-  selected EditorYellow + black text). Simple = existing 6-tab reference
-  editor unchanged. Pro swaps bottom tabs to **Develop | Grade | Effects |
-  Presets | Mask** (5 tabs, roomy, yellow selected pill). More → Creativity →
-  Pro Mode opens a photo-picker grid into Pro (RAW badge on RAW files).
-- RAW (DNG/CR2/CR3/NEF/ARW/RAF/ORF/RW2/PEF/SRW) opens straight in Pro
-  Develop, decoded by LibRaw (CDDL-1.0 election, NOTICE + Settings >
-  About; native/lumaraw_jni.cpp + build script in repo, .so arm64).
-  True WB Temp Kelvin/Tint + presets, exposure EV + highlight recovery
-  in decode, demosaic Fast/Quality chips; banner shows camera/EXIF
-  summary or honest embedded-preview fallback note. Undecodable RAW
-  shows a clear message, never a fake editor. RAW badge (yellow) on
-  grid thumbnails, picker and Details. Preview half-size + cached,
-  export full decode (6000px cap) tiled grading.
-- Phase 3: Mask tab brush (paint/erase/invert/feather/brush size,
-  Mask Exposure/Clarity/Saturation, yellow tint overlay while painting);
-  History in editor ⋮ menu (numbered steps, tap to jump, Current marked);
-  XMP sidecar export/import + Sync to photos / Sync to RAW-files in
-  Presets tab. In-app RAW capture deferred honestly (Camera2 RAW_SENSOR
-  varies by phone) — not faked.
-- Polish (Bishal screenshot 26 Dec): Pro sliders EditorYellow track
-  (LumaSlider trackColor), value column 60dp one-line (+0.0EV), panel
-  bottom clearance 30dp so last row clears tab bar, preview padding Xs
-  for larger photo.
-- Pro panels: flat editor background (no glass panel inside editor),
-  dropdown groups (White Balance/Tone/Presence/Detail/Lens; Curves/HSL/
-  Wheels/Split; LUT/B&W/Film), grey chips, yellow selected, minimalist
-  sliders with value right. Curves card with grid/diagonal/points; wheels
-  are hue discs with puck; HSL color dots with yellow ring.
-- Scopes row chips (Histogram/Parade/Clipping/Split) above panel;
-  histogram+parade render under preview in dark translucent cards;
-  clipping paints red/blue on preview; split drag handle yellow.
-- Export dialog: JPEG quality slider (+EXIF copy note) / PNG / TIFF 16-bit
-  chips; Save in Pro opens Export. Back: Pro → Simple is one step, then
-  discard-confirm/exit. Undo/redo act on the active mode.
-- Pipeline (own code, offline): spatial NR/texture/clarity/sharpness,
-  per-pixel tone/WB/HSL/wheels/split/curves/LUT/B&W/fade/halation/
-  vignette/grain; preview downscaled+debounced, export tiled strips.
+## Pro Mode — REMOVED in v0.5.0 (Bishal's order, 26 Dec 2026)
+- Bishal ordered "Remove pro mode": the Simple|Pro toggle, Pro tabs
+  (Develop/Grade/Effects/Presets/Mask), curves/HSL/wheels/split/LUT/
+  scopes/presets/history/XMP/batch-sync/mask brush, the More ->
+  Creativity Pro Mode picker and the LibRaw RAW-develop native library
+  are all removed. The editor is the single 6-tab reference editor
+  (Crop / AI Edit / Adjust / Filter / Watermark / Markup); one Back
+  press leaves the editor (discard-confirm first if unsaved edits).
+- RAW files keep the yellow RAW badge and open on the platform-rendered
+  embedded preview (DNG via ImageDecoder) in viewer/editor; editing
+  saves a normal copy and never overwrites the original RAW. A RAW
+  file with no readable embedded preview shows a clear message, never
+  a fake editor. No RAW develop, no native RAW library.
+- Do not re-add Pro Mode unless Bishal asks again.
 
 ## Changelog
+- 2026-12-26 — v0.5.0 Pro Mode removed completely (Bishal's order):
+  toggle/Pro tabs/picker/LibRaw native gone, RAW badge + embedded-
+  preview viewing/editing kept, pinch v0.4.1 fix preserved. Section
+  above.
 - 2026-12-26 — v0.4.0 Pro polish + RAW Phase 2 (LibRaw) + Phase 3
   (mask brush/history/XMP/batch sync), Bishal: all remaining phases
   complete before publish. RAW capture deferred honestly.

@@ -3,6 +3,11 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.5.0 — 2026-12-26 (Pro Mode removed)
+- Pro Mode removed completely per Bishal: Simple|Pro toggle, Develop/Grade/Effects/Presets/Mask tabs, curves/HSL/color wheels/split toning, .cube LUT import, scopes, presets, history panel, XMP sidecar, batch sync, mask brush and the More → Creativity Pro Mode picker are gone
+- LibRaw RAW develop and its native library removed (smaller APK); RAW files keep the RAW badge and open on the embedded preview in the viewer/editor — Save writes a copy, the original RAW is never overwritten; a RAW file with no readable preview shows a clear message
+- Editor is back to the single 6-tab editor (Crop / AI Edit / Adjust / Filter / Watermark / Markup); pinch zoom v0.4.1 fix and liquid glass unchanged
+
 ## v0.4.1 — 2026-12-26 (pinch zoom root-cause fix)
 - Pinch zoom reworked: removed the whole-grid graphicsLayer scale that shrank the photo grid to a tiny centre cluster when pinching in (and cropped when pinching out). The continuous pinch value now drives fractional column cell sizes, so cells grow/shrink smoothly, the grid always fills the full width with a partial column sliding in at the edge (Samsung/Google Photos style), headers/grouping/thumbnail size stay frozen mid-pinch, and scroll re-anchors to the same photo on release. Applies to Photos, Search, Album detail and Trash (one shared grid component); Albums tab cards unchanged. Pinch math unit-tested standalone (exact full width at every integer 2-12, partial last column, continuity).
 

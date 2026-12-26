@@ -3,12 +3,7 @@ package com.bishalaryal.lumagallery.ui.screens
 import androidx.activity.compose.BackHandler
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
 import android.graphics.Paint
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,28 +29,17 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Flip
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,12 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.bishalaryal.lumagallery.data.Album
 import com.bishalaryal.lumagallery.data.MediaItem
 import com.bishalaryal.lumagallery.data.MediaRepository
 import com.bishalaryal.lumagallery.data.Prefs
@@ -86,8 +66,6 @@ import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
 import com.bishalaryal.lumagallery.ui.elements.MediaThumbnail
-import com.bishalaryal.lumagallery.ui.elements.SectionHeader
-import com.bishalaryal.lumagallery.ui.elements.glassSurface
 import com.bishalaryal.lumagallery.ui.theme.DesignTokens
 import com.bishalaryal.lumagallery.ui.theme.LocalLumaColors
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -458,84 +436,3 @@ fun FreeUpScreen(
     }
 }
 
-// ---------------- Pro Mode picker (v0.3.0) ----------------
-
-/** More -> Creativity -> Pro Mode: pick a photo, opens editor in Pro. */
-@Composable
-fun ProPickerScreen(
-    items: List<MediaItem>,
-    actions: Actions,
-    onBack: () -> Unit,
-    onPick: (MediaItem) -> Unit,
-) {
-    val colors = LocalLumaColors.current
-    val photos = remember(items) { items.filter { !it.isVideo } }
-    val backdrop = rememberLayerBackdrop {
-        val bg = colors.background
-        drawRect(bg)
-        drawContent()
-    }
-    Box(Modifier.fillMaxSize().background(colors.background)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-            Column(Modifier.fillMaxSize()) {
-                Spacer(Modifier.statusBarsPadding()
-                    .height(DesignTokens.Space.TopBarClearance))
-                Text(
-                    "Pick a photo for Pro Mode",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.padding(
-                        horizontal = DesignTokens.Space.ScreenPadding),
-                )
-                Text(
-                    "Curves, HSL, color wheels, LUTs, scopes, presets, mask brush. " +
-                        "RAW (DNG/CR2/CR3/NEF/ARW/RAF) develops with LibRaw.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceMuted,
-                    modifier = Modifier.padding(
-                        horizontal = DesignTokens.Space.ScreenPadding,
-                        vertical = DesignTokens.Space.Xs),
-                )
-                if (photos.isEmpty()) {
-                    EmptyState(Icons.Filled.PhotoLibrary, "No photos yet",
-                        "Pro Mode needs photos on this phone.")
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(DesignTokens.Space.Xs),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(photos, key = { it.id }) { item ->
-                            Box(Modifier.aspectRatio(1f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable { onPick(item) }) {
-                                MediaThumbnail(item, Modifier.fillMaxSize(),
-                                    sizePx = 384)
-                                if (isRawFile(item.name, item.mimeType)) {
-                                    Text("RAW",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.Black,
-                                        modifier = Modifier.align(Alignment.TopStart)
-                                            .padding(6.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(DesignTokens.Editor.SelectedYellow)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        GlassTopBar(
-            backdrop = backdrop, title = "Pro Mode",
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
-            navigation = {
-                BarIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back",
-                    onClick = onBack)
-            },
-        )
-    }
-}

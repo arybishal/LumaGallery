@@ -410,9 +410,6 @@ fun SettingsScreen(
                             Spacer(Modifier.height(DesignTokens.Space.Sm))
                             Text(
                                 "Liquid glass by Kyant0 AndroidLiquidGlass (Backdrop), Apache-2.0. " +
-                                    "RAW develop by LibRaw " +
-                                    com.bishalaryal.lumagallery.data.RawNative.version() +
-                                    ", used under CDDL-1.0 (source: libraw.org). " +
                                     "ML Kit / MediaPipe by Google.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceMuted,

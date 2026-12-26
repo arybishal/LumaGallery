@@ -4,7 +4,7 @@ An easy, professional Android gallery with iPhone-style liquid glass
 (Kyant0/AndroidLiquidGlass Backdrop), built for Bishal.
 
 - Package: `com.bishalaryal.lumagallery` (working name — not final)
-- Version: 0.4.1 (versionCode 9), arm64-v8a only
+- Version: 0.5.0 (versionCode 10), arm64-v8a only
 - minSdk 26, targetSdk 35, compileSdk 37.2 (Backdrop 2.0.2 requires it)
 - Kotlin + Jetpack Compose, MediaStore, no account / no server
 
@@ -26,14 +26,14 @@ Screenshots, Videos, Favorites — Screenshots and Videos always separate) ·
 device Albums + Other albums · search (name/album/date/type) · sort &
 filter · iPhone-style viewer (full date + time, swipe, pinch/double-tap
 zoom, video with seek, slideshow) · multi-select share/delete/favorite ·
-trash with restore · hidden albums · favorites · On this day · pro editor
+trash with restore · hidden albums · favorites · On this day · editor
 (crop frame + straighten, AI Edit with Background Blur/Remove/Replace,
 Selective Color, Sticker, Face Brighten, Hair Color, ID Photo Maker,
 Auto Enhance, Low Light, Upscale 4x, Object Eraser, Tap Select,
 Copy Text OCR English+Nepali, Doc Enhance/Scan, Smart Labels, Art Styles,
 Adjust Tone/Colors/Details, Filter
 categories with own-photo thumbnails, Watermark Frame + text, Markup pen /
-mosaic / eraser / shapes / text / signature / stickers, undo/redo, Pro Mode: Simple|Pro toggle, Develop/Grade/Effects/Presets/Mask, RAW develop via LibRaw (DNG/CR2/CR3/NEF/ARW/RAF, true WB Kelvin, highlight recovery), curves/HSL/wheels/split toning, .cube LUT import + film looks, scopes, local mask brush, history panel, XMP sidecar, presets + batch sync, JPEG/PNG/TIFF export) ·
+mosaic / eraser / shapes / text / signature / stickers, undo/redo; RAW files show a RAW badge and open on the embedded preview) ·
 collage (2–6 photos) · free-up-space (large files, possible duplicates,
 screenshots) · EXIF details · set as wallpaper · HEIF→JPEG on share ·
 customization (theme, accent, glass on/off + intensity, grid columns,
