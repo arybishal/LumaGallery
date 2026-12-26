@@ -90,6 +90,7 @@ fun Modifier.glassSurface(
     lensHeight: Dp = DesignTokens.Glass.LensHeight,
     lensAmount: Dp = DesignTokens.Glass.LensAmount,
     surfaceAlpha: Float = DesignTokens.Glass.SurfaceAlpha,
+    fallbackAlpha: Float = DesignTokens.Glass.FallbackAlpha,
 ): Modifier {
     val colors = LocalLumaColors.current
     val config = LocalGlassConfig.current
@@ -98,8 +99,8 @@ fun Modifier.glassSurface(
     return if (useBackdrop) {
         val intensity = config.intensity.coerceIn(0.4f, 1.6f)
         val surface = colors.glassSurface.copy(alpha = surfaceAlpha)
-        this.shadow(DesignTokens.Glass.BarShadow, shape, clip = false)
-            .drawBackdrop(
+        // v0.2.1: no Modifier.shadow on translucent glass (white-band bug).
+        this.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
@@ -115,9 +116,8 @@ fun Modifier.glassSurface(
             onDrawSurface = { drawRect(surface) },
         ).border(1.dp, colors.glassBorder, shape)
     } else {
-        this.shadow(DesignTokens.Glass.BarShadow, shape, clip = false)
-            .clip(shape)
-            .background(colors.glassSurface.copy(alpha = DesignTokens.Glass.FallbackAlpha), shape)
+        this.clip(shape)
+            .background(colors.glassSurface.copy(alpha = fallbackAlpha), shape)
             .border(1.dp, colors.glassBorder, shape)
     }
 }
@@ -132,8 +132,16 @@ fun GlassCard(
 ) {
     val colors = LocalLumaColors.current
     val glassOn = LocalGlassConfig.current.enabled
+    // v0.2.1 WHITE-BAND FIX: this card previously used
+    // Modifier.shadow(CardShadow, shape, clip=false) under a translucent
+    // (alpha 0.66) background. Android draws the elevation-shadow
+    // silhouette through the translucent fill, so every card rendered as
+    // a grey frame with a separate white rectangle behind the text
+    // (Albums pinned / More / Settings screenshots). Shadow-less
+    // translucent surfaces (chips, collapsible headers) were clean.
+    // One uniform material now: clip + CardAlpha fill + 1dp glass
+    // border, no shadow, identical in light and dark.
     var m = modifier
-        .shadow(DesignTokens.Glass.CardShadow, shape, clip = false)
         .clip(shape)
         .background(
             colors.glassSurface.copy(
@@ -315,8 +323,8 @@ fun GlassButton(
             )
             .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
             .background(
-                if (primary) colors.accent.copy(alpha = if (enabled) 0.72f else 0.30f)
-                else Color.Transparent,
+                if (primary) colors.accent.copy(alpha = if (enabled) 0.88f else 0.35f)
+                else colors.onSurface.copy(alpha = if (enabled) 0.07f else 0.03f),
                 RoundedCornerShape(DesignTokens.Radius.Pill),
             )
             .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
@@ -333,6 +341,7 @@ fun GlassButton(
         Text(
             text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
             color = if (primary) Color.White else colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -536,7 +545,7 @@ fun EmptyState(
     ) {
         Box(
             Modifier.size(84.dp).clip(CircleShape)
-                .background(colors.surface.copy(alpha = DesignTokens.Glass.CardAlpha), CircleShape)
+                .background(colors.glassSurface.copy(alpha = DesignTokens.Glass.CardAlpha), CircleShape)
                 .border(1.dp, colors.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -656,7 +665,6 @@ fun GlassPanel(
             surfaceAlpha = DesignTokens.Glass.PanelAlpha)
     } else {
         modifier
-            .shadow(DesignTokens.Glass.CardShadow, shape, clip = false)
             .clip(shape)
             .background(
                 colors.glassSurface.copy(

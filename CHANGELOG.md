@@ -3,6 +3,15 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.2.1 — 2026-12-26 (phone-feedback fixes)
+- Update card is frosted and readable over any photo; feature lines never clip or overlap the dots
+- Pinch zoom grid is butter smooth — no jumping thumbnails, flickering date headers or blank gaps
+- Albums fixed: clean pinned cards, full "Screenshots" name, counts fully visible, video covers show a real frame
+- Search screen has one search field only (duplicate title bar removed)
+- White band behind card text removed app-wide (Albums, More, Settings, every card)
+- Editor matches the reference on all tabs: flat clean background, grey tool chips, yellow selected chip and tab, all 6 tabs visible
+- Bottom navigation never covers the last row on any screen
+
 ## v0.2.0 — 2026-12-26 (mega release: v0.1.3 base + AI Phase 1+2 + glass everywhere)
 - AI Edit Background group: Background Blur, Remove BG, Replace BG (color or your photo), Selective Color, Sticker cutout with white outline (PNG)
 - AI Edit Portrait group: Face Brighten, Hair Color (8 colors), ID Photo Maker (35×45 / 51×51 / 33×48 mm, white/blue background, 4×6 print sheet)

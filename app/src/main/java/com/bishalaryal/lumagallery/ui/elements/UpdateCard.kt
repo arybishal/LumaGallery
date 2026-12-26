@@ -1,7 +1,6 @@
 package com.bishalaryal.lumagallery.ui.elements
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,9 +55,10 @@ private enum class UpdatePhase {
 /**
  * Fixed-size translucent liquid-glass update card (DESIGN.md 6.25).
  * A Dialog is a separate window, so per the locked glass topology it uses
- * the translucent glass-look (glassSurface with no backdrop, FallbackAlpha)
- * and never drawBackdrop. Feature bullets from the release notes page
- * 4-per-page in a HorizontalPager with dots. Update now downloads the APK
+ * the frosted glass-look (glassSurface with no backdrop, UpdateCardAlpha
+ * 0.96 — v0.2.1 readability fix: text stays clear over any photo) and
+ * never drawBackdrop. Feature bullets from the release notes page
+ * 3-per-page in a HorizontalPager with dots (no clipped lines). Update now downloads the APK
  * in-app with progress, verifies its size, then opens the system installer.
  */
 @Composable
@@ -83,7 +82,7 @@ fun UpdateCard(
     val bullets = info.bullets.ifEmpty {
         listOf("A new version of Luma Gallery is ready to install.")
     }
-    val pages = bullets.chunked(4)
+    val pages = bullets.chunked(3)  // v0.2.1: 3/page so no line clips into the dots
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val hasApk = info.downloadUrl != null
 
@@ -134,9 +133,15 @@ fun UpdateCard(
                 .padding(horizontal = DesignTokens.Space.Md)
                 .widthIn(max = DesignTokens.Size.UpdateCardWidth)
                 .fillMaxWidth()
-                .heightIn(max = DesignTokens.Size.UpdateCardHeight)
+                // Fixed-size card (coerced by the dialog window on short
+                // screens); the pager below flexes with weight(1f) so
+                // dots, status and buttons can never be pushed out or
+                // overlapped, whatever the font scale.
                 .height(DesignTokens.Size.UpdateCardHeight)
-                .glassSurface(null, RoundedCornerShape(DesignTokens.Radius.Sheet))
+                .glassSurface(
+                    null, RoundedCornerShape(DesignTokens.Radius.Sheet),
+                    fallbackAlpha = DesignTokens.Glass.UpdateCardAlpha,
+                )
                 .padding(DesignTokens.Space.Lg),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -155,18 +160,19 @@ fun UpdateCard(
                     )
                 }
                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(
                         "Update available",
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "Luma Gallery ${info.version} is ready " +
-                            "(you have $currentVersion)",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "v${info.version} · you have v$currentVersion",
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceMuted,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -182,7 +188,11 @@ fun UpdateCard(
 
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxWidth().height(DesignTokens.Size.UpdatePagerHeight),
+                // Flexes inside the fixed card: at normal font scale this
+                // is ~250dp (3 bullets x up to 3 lines + spacing, no
+                // clipping into the dots); dots/status/buttons below keep
+                // their reserved heights at any font scale.
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) { page ->
                 Column(
                     Modifier.fillMaxWidth().padding(end = DesignTokens.Space.Xs),
@@ -210,7 +220,7 @@ fun UpdateCard(
 
             // Page dots (fixed height so the card never resizes)
             Row(
-                Modifier.fillMaxWidth().height(DesignTokens.Space.Lg),
+                Modifier.fillMaxWidth().height(20.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -227,20 +237,21 @@ fun UpdateCard(
                                     else colors.onSurfaceMuted.copy(alpha = 0.4f),
                                     CircleShape,
                                 )
-                                .border(0.dp, colors.outline, CircleShape),
                         )
                     }
                 }
             }
 
             // Status area: fixed height, progress / error / permission message
-            Column(Modifier.fillMaxWidth().height(64.dp)) {
+            Column(Modifier.fillMaxWidth().height(52.dp)) {
                 when {
                     !hasApk -> Text(
                         "This release has no APK file attached yet, " +
                             "so it cannot be installed from here.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.danger,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     phase == UpdatePhase.Downloading -> {
                         LinearProgressIndicator(
@@ -255,6 +266,8 @@ fun UpdateCard(
                             progressText,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     phase == UpdatePhase.Error -> Text(
@@ -278,6 +291,8 @@ fun UpdateCard(
                         "Download size: ${formatMb(info.apkSize)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

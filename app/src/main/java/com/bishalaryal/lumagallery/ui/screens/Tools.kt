@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -178,7 +179,11 @@ fun CollageScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(prefs.gridColumns),
-                        contentPadding = PaddingValues(bottom = DesignTokens.Space.BottomBarClearance),
+                        contentPadding = PaddingValues(
+                            bottom = WindowInsets.navigationBars.asPaddingValues()
+                                .calculateBottomPadding() +
+                                DesignTokens.Space.BottomBarClearance,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
                         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
                         modifier = Modifier.fillMaxSize(),
@@ -325,7 +330,9 @@ fun FreeUpScreen(
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         DesignTokens.Space.TopBarClearance,
-                    bottom = DesignTokens.Space.BottomBarClearance,
+                    bottom = WindowInsets.navigationBars.asPaddingValues()
+                        .calculateBottomPadding() +
+                        DesignTokens.Space.BottomBarClearance,
                     start = DesignTokens.Space.ScreenPadding,
                     end = DesignTokens.Space.ScreenPadding,
                 ),

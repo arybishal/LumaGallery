@@ -359,22 +359,37 @@ Adjust | Filter | Watermark | Markup. No dead tabs/cards.
   All markup coordinates normalized to the cropped image and composited
   at full resolution on Save.
 
-### 6.20b Glass everywhere (v0.2.0, Bishal's order)
+### 6.20b Glass everywhere (v0.2.0, Bishal's order; v0.2.1 corrections)
 Real backdrop blur (sibling topology §2 only): floating bottom bar,
-top bars, selection bar, viewer chrome, editor tool panel + tab bar
-(preview is the recorded layer; panel sibling below it). Consistent
-translucent tint (separate windows / inside recorded content, where
-drawBackdrop would self-record): GlassCard (CardAlpha + glass border
-+ CardShadow), filter chips + collapsible headers (ChipAlpha pill),
-search field container (ChipAlpha/PanelAlpha), dialogs/sheets/menus
-(DialogAlpha via color scheme surface containers), update card
-(FallbackAlpha), glass toast pill (PanelAlpha, replaces Android
-Toast), ToolCards (ChipAlpha). One token set in DesignTokens.Glass;
-glass off switch removes backdrop blur and raises tint alpha to
-near-opaque; intensity scales blur/lens. Performance: at most two
-real-blur surfaces per screen (bar + panel), never per-thumbnail,
-never blur huge scrolling areas. Fallback <API31 plain translucent,
-lens <API33 off — unchanged.
+top bars, selection bar, viewer chrome. Consistent translucent tint
+(separate windows / inside recorded content, where drawBackdrop would
+self-record): GlassCard (CardAlpha 0.82 + glass border, NO shadow),
+filter chips + collapsible headers (ChipAlpha 0.74 pill), search field
+container, dialogs/sheets/menus (DialogAlpha 0.95 via color scheme
+surface containers incl. surfaceContainerLow), update card (frosted
+UpdateCardAlpha 0.96, 548dp fixed, 3 feature bullets/page, pager
+weight(1f) so dots/size/buttons never overlap), glass toast pill.
+v0.2.1 WHITE-BAND RULE: never Modifier.shadow under a translucent
+surface — the shadow silhouette renders through it as a grey frame +
+white rectangle band (Bishal's Albums/More/Settings screenshots).
+Depth = 1dp glass border + alpha only. FallbackAlpha 0.90,
+PanelAlpha 0.86. Editor is EXEMPT from glass (v0.2.1 reference):
+flat clean background, small grey rounded tool chips (icon top-right,
+label bottom-left), selected chip/tab pill Editor.SelectedYellow
+#FFB300 with black text, ruler centre tick yellow, all 6 tabs
+(Crop/AI Edit/Adjust/Filter/Watermark/Markup) equal-weight visible,
+no glass panel, no white band — all editor tabs. Pinch grid: grid
+lays out at settled columns; during pinch only graphicsLayer scale
+(centroid-anchored, draw-phase), headers regroup once on settle —
+no mid-pinch relayout/flicker. Albums: pinned name full (wraps),
+counts fully visible, video covers show extracted first frame,
+clean placeholder thumbnails, scroll-edge scrim, last row clears
+floating nav (nav inset + BottomBarClearance). Search: one search
+field only, no duplicate title bar. One token set in
+DesignTokens.Glass/Editor; glass off removes backdrop blur and
+raises tint alpha to near-opaque; intensity scales blur/lens.
+Performance: at most two real-blur surfaces per screen, never
+per-thumbnail. Fallback <API31 plain translucent, lens <API33 off.
 
 ### 6.21 Collage
 Pick grid (MediaCells, selection badges, max 6), live preview (white
@@ -478,6 +493,13 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   one-time ML Kit model download; photos never leave the phone.
 
 ## Changelog
+- 2026-12-26 — v0.2.1 (Bishal's phone problems, all fixed together):
+  update card frosted/readable, feature lines never clip; pinch grid
+  continuous-scale smooth, stable headers; Albums pinned/counts/video
+  covers/placeholders/top-bar scrim; Search single field; white-band
+  root cause removed app-wide (no shadow under translucent glass,
+  alphas raised); editor all tabs Xiaomi-reference flat style with
+  yellow selected chips/tabs, all 6 tabs visible. §6.20b updated.
 - 2026-12-26 — v0.2.0 mega release (Bishal: all features, one release):
   AI Edit Phase 1+2 (§6.20 dropdown groups, models/licenses/sizes and
   honest omissions documented there), Settings AI modules, glass

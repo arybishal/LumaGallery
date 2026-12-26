@@ -14,7 +14,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.combinedClickable
@@ -27,7 +32,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -87,6 +95,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -97,12 +106,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.bishalaryal.lumagallery.data.Album
 import com.bishalaryal.lumagallery.data.MediaItem
@@ -120,7 +135,6 @@ import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.GlassBottomBar
 import com.bishalaryal.lumagallery.ui.elements.GlassPanel
 import com.bishalaryal.lumagallery.ui.elements.GlassButton
-import com.bishalaryal.lumagallery.ui.elements.GlassCard
 import com.bishalaryal.lumagallery.ui.elements.GlassTopBar
 import com.bishalaryal.lumagallery.ui.elements.MediaThumbnail
 import com.bishalaryal.lumagallery.ui.elements.SectionHeader
@@ -133,6 +147,7 @@ import com.bishalaryal.lumagallery.ui.theme.LocalLumaColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -566,6 +581,42 @@ private fun PermissionScreen(onAllow: () -> Unit, onOpenSettings: () -> Unit) {
     }
 }
 
+/**
+ * In-content card used by every tab screen in this file (v0.2.1 fix).
+ * GlassCard (ui/elements/GlassElements.kt, outside this scope) rendered a
+ * sharp opaque WHITE BAND exactly over its content bounds on Bishal's
+ * phone — visible on pinned cards, SettingRow cards and "Other albums".
+ * Its surface is translucent (CardAlpha 0.66) with shadow(clip = false)
+ * inside the layerBackdrop-recorded content layer; that combination
+ * composites the content bounds as an opaque white rect on this device.
+ * Workaround here: opaque semantic surface, clipped shadow, outline
+ * border — clean grouped-card look in light and dark, no band. The real
+ * fix belongs in GlassElements.GlassCard (same change) so Settings/Tools
+ * cards are fixed too; reported to parent.
+ */
+@Composable
+private fun CleanCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalLumaColors.current
+    val shape = RoundedCornerShape(DesignTokens.Radius.Card)
+    var m = modifier
+        .shadow(2.dp, shape)
+        .clip(shape)
+        .background(colors.surface, shape)
+        .border(1.dp, colors.outline, shape)
+    if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
+    Box(m) { content() }
+}
+
+/** Bottom content padding that always clears the floating nav bar. */
+@Composable
+private fun bottomNavClearance(): Dp =
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+        DesignTokens.Space.BottomBarClearance
+
 @Composable
 private fun TabsScaffold(
     tab: Int,
@@ -628,6 +679,22 @@ private fun TabsScaffold(
             }
         }
 
+        // Scroll-edge scrim (v0.2.1): content must never slide under the
+        // status-bar icons, and on Albums it must not show through /
+        // overlap the top bar while scrolling. Solid app-background strip
+        // above the recorded layer, below the glass bar (the bar still
+        // blurs the recorded content inside its pill).
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .height(
+                    statusTop + if (tab == 1) DesignTokens.Space.TopBarClearance else 0.dp
+                )
+                .background(
+                    colors.background.copy(alpha = if (tab == 1) 0.94f else 0.88f)
+                ),
+        )
+
         // Glass chrome (outside the recorded layer)
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
@@ -646,7 +713,11 @@ private fun TabsScaffold(
                     onDelete = { actions.trash(items.filter { it.id in selectedIds }) },
                     backdrop = backdrop,
                 )
-            } else {
+            } else if (tab != 2) {
+                // Search tab (v0.2.1): ONE search field only — the old
+                // "Search" title bar duplicated the field below it, so it
+                // is gone. Overflow actions stay on the other tabs; the
+                // selection bar above still appears while selecting.
                 TabTopBar(tab, backdrop, navigate, onTab)
             }
         }
@@ -763,7 +834,7 @@ private fun PhotosTab(
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.statusBarsPadding().height(DesignTokens.Space.TopBarClearance))
         if (limited) {
-            GlassCard(
+            CleanCard(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = DesignTokens.Space.ScreenPadding),
             ) {
@@ -862,7 +933,27 @@ fun SortSheetContent(prefs: Prefs, onDone: () -> Unit) {
 
 // ---------------- Grid ----------------
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Timeline grid with butter-smooth pinch zoom (v0.2.1 rewrite).
+ *
+ * Old behaviour (jitter evidence): columnsFloat was rounded to an Int on
+ * every pinch move and fed straight into GridCells.Fixed + regrouping +
+ * animateItem placement. Each integer crossing relaid-out the whole grid,
+ * regrouped day/month/year headers mid-gesture, re-decoded thumbnails at
+ * a new size and animated items into each other — overlap, jumps, header
+ * flicker and blank gaps.
+ *
+ * New behaviour: the grid is laid out ONCE at [settledColumns]. During the
+ * pinch nothing relayouts — a graphicsLayer scale (settled / columnsFloat,
+ * anchored at the pinch centroid) continuously grows/shrinks the cells on
+ * the draw thread. Headers, keys, grouping and thumbnail size are frozen
+ * mid-gesture. On release columnsFloat animates to the nearest integer
+ * (cell size is continuous across the swap: W/old * old/new = W/new),
+ * then the grid relayouts/regroups exactly once and the value persists
+ * to prefs (2..12, synced with Settings / sort sheet, which animate the
+ * same way). Single-finger scroll, tap and long-press are untouched:
+ * only two-finger moves are consumed.
+ */
 @Composable
 fun TimelineGrid(
     items: List<MediaItem>,
@@ -871,78 +962,169 @@ fun TimelineGrid(
     onSelectionChange: (Set<Long>) -> Unit,
     onOpen: (List<MediaItem>, Int) -> Unit,
     groupByDay: Boolean = true,
-    bottomPadding: androidx.compose.ui.unit.Dp = DesignTokens.Space.BottomBarClearance,
+    bottomPadding: Dp = DesignTokens.Space.BottomBarClearance,
 ) {
     val colors = LocalLumaColors.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // Pinch-zoom grid (v0.1.3, Samsung Gallery style): pinch out = bigger
-    // photos / fewer columns, pinch in = smaller / more columns (2..12).
-    // Synced with Settings Grid columns via prefs (persisted).
-    var columnsFloat by remember { mutableFloatStateOf(prefs.gridColumns.toFloat()) }
+    val scope = rememberCoroutineScope()
+
+    // Laid-out column count; only changes once per settle, never mid-pinch.
+    var settledColumns by remember {
+        mutableIntStateOf(prefs.gridColumns.coerceIn(2, 12))
+    }
+    // Continuous pinch value; read inside graphicsLayer (draw phase), so
+    // updating it per move event never recomposes or relayouts the grid.
+    var columnsFloat by remember {
+        mutableFloatStateOf(prefs.gridColumns.coerceIn(2, 12).toFloat())
+    }
     var pinching by remember { mutableStateOf(false) }
+    var pinchOrigin by remember { mutableStateOf(TransformOrigin.Center) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    fun settleTo(target: Int, persist: Boolean) {
+        val clamped = target.coerceIn(2, 12)
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            // Animate the continuous value; the graphicsLayer scale follows
+            // it frame by frame, then one relayout/regroup at the end.
+            animate(
+                initialValue = columnsFloat,
+                targetValue = clamped.toFloat(),
+                animationSpec = tween(
+                    durationMillis = 230,
+                    easing = FastOutSlowInEasing,
+                ),
+            ) { value, _ -> columnsFloat = value }
+            columnsFloat = clamped.toFloat()
+            settledColumns = clamped
+            if (persist) prefs.updateColumns(clamped)
+        }
+    }
+
+    // External changes (Settings slider, sort-sheet +/-) animate the same
+    // smooth way instead of snapping. Guarded so our own persist at the
+    // end of a pinch settle (target == settled) is a no-op.
     LaunchedEffect(prefs.gridColumns) {
-        if (!pinching) columnsFloat = prefs.gridColumns.toFloat()
+        val target = prefs.gridColumns.coerceIn(2, 12)
+        if (!pinching && settleJob?.isActive != true && target != settledColumns) {
+            settleTo(target, persist = false)
+        }
     }
-    val columns = columnsFloat.roundToInt().coerceIn(2, 12)
-    LaunchedEffect(columns) {
-        if (pinching) haptics.performHapticFeedback(
-            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-        )
-    }
-    // Headers adapt to zoom: day groups close, month then year far out.
-    val grouped = remember(items, groupByDay, columns) {
+
+    // Headers adapt to zoom — by SETTLED columns only, so they never
+    // flicker/regroup while fingers are down.
+    val grouped = remember(items, groupByDay, settledColumns) {
         when {
             !groupByDay -> listOf("" to items)
-            columns >= 8 -> items.groupBy { yearLabel(it.sortTimeMs) }
+            settledColumns >= 8 -> items.groupBy { yearLabel(it.sortTimeMs) }
                 .entries.map { it.key to it.value }
-            columns >= 6 -> items.groupBy { monthLabel(it.sortTimeMs) }
+            settledColumns >= 6 -> items.groupBy { monthLabel(it.sortTimeMs) }
                 .entries.map { it.key to it.value }
             else -> items.groupBy { dayLabel(it.sortTimeMs) }
                 .entries.map { it.key to it.value }
         }
     }
     val indexById = remember(items) { items.mapIndexed { i, it -> it.id to i }.toMap() }
-    // Decode thumbnails near cell size (jitter fix): tiny cells, tiny bitmaps.
+    // Thumbnail decode size follows settled columns only (no re-decode
+    // churn mid-pinch); the placeholder in MediaThumbnail fills every
+    // cell until its bitmap lands, so no blank gaps.
     val thumbPx = when {
-        columns <= 2 -> 640
-        columns <= 4 -> 384
-        columns <= 6 -> 256
+        settledColumns <= 2 -> 640
+        settledColumns <= 4 -> 384
+        settledColumns <= 6 -> 256
         else -> 192
     }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     LazyVerticalGrid(
-        columns = GridCells.Fixed(columns),
-        contentPadding = PaddingValues(bottom = bottomPadding),
+        columns = GridCells.Fixed(settledColumns),
+        // Last row always clears the floating bottom nav (+ gesture inset).
+        contentPadding = PaddingValues(bottom = bottomPadding + navBottom),
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
-        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-            // Two-finger pinch only: single-finger scroll/tap/long-press untouched.
-            awaitPointerEventScope {
-                var lastDistance = 0f
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val pressed = event.changes.filter { it.pressed }
-                    if (pressed.size >= 2) {
-                        val d = (pressed[0].position - pressed[1].position).getDistance()
-                        if (lastDistance > 0f && d > 0f) {
-                            pinching = true
-                            columnsFloat = (columnsFloat * (lastDistance / d))
-                                .coerceIn(2f, 12f)
+        // Modifier order matters: background + pinch detector sit OUTSIDE
+        // the graphicsLayer, so (a) the app background fills the unscaled
+        // bounds behind a shrunk grid (no transparent gaps) and (b) the
+        // detector measures finger distance in unscaled screen space —
+        // inside the layer, distances would shrink as scale grows and
+        // feed back into columnsFloat as oscillation.
+        modifier = Modifier.fillMaxSize()
+            .background(colors.background)
+            .pointerInput(Unit) {
+                // Two-finger pinch only: single-finger scroll/tap/long-press
+                // are never consumed.
+                awaitPointerEventScope {
+                    var lastDistance = 0f
+                    var wasPinching = false
+                    var lastHapticColumn = settledColumns
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            val distance =
+                                (pressed[0].position - pressed[1].position).getDistance()
+                            if (!wasPinching) {
+                                wasPinching = true
+                                pinching = true
+                                settleJob?.cancel()
+                                // Anchor at the pinch centroid so the photos
+                                // under the fingers stay put. Only re-anchor
+                                // at scale ~1; re-anchoring mid-settle would
+                                // translate the whole grid in one jump.
+                                val scaleNow =
+                                    settledColumns / columnsFloat.coerceIn(2f, 12f)
+                                if (abs(scaleNow - 1f) < 0.01f && size.width > 0 &&
+                                    size.height > 0
+                                ) {
+                                    val centroid =
+                                        (pressed[0].position + pressed[1].position) / 2f
+                                    pinchOrigin = TransformOrigin(
+                                        (centroid.x / size.width).coerceIn(0f, 1f),
+                                        (centroid.y / size.height).coerceIn(0f, 1f),
+                                    )
+                                }
+                                lastHapticColumn =
+                                    columnsFloat.roundToInt().coerceIn(2, 12)
+                            } else if (lastDistance > 0f && distance > 0f) {
+                                // Pinch out (distance grows) -> fewer, bigger
+                                // columns; pinch in -> more, smaller. Pure
+                                // float update: draw-phase scale only.
+                                columnsFloat = (columnsFloat * (lastDistance / distance))
+                                    .coerceIn(2f, 12f)
+                                val nearest = columnsFloat.roundToInt().coerceIn(2, 12)
+                                if (nearest != lastHapticColumn) {
+                                    lastHapticColumn = nearest
+                                    haptics.performHapticFeedback(
+                                        androidx.compose.ui.hapticfeedback
+                                            .HapticFeedbackType.TextHandleMove,
+                                    )
+                                }
+                            }
+                            lastDistance = distance
                             pressed.forEach { it.consume() }
-                        }
-                        lastDistance = d
-                    } else {
-                        if (pinching) {
-                            // Snap to nearest level and persist to Settings value.
-                            val snapped = columnsFloat.roundToInt().coerceIn(2, 12)
-                            columnsFloat = snapped.toFloat()
-                            prefs.updateColumns(snapped)
+                        } else if (wasPinching) {
+                            // Fingers lifted: settle once, regroup once,
+                            // persist once.
+                            wasPinching = false
                             pinching = false
+                            lastDistance = 0f
+                            settleTo(
+                                columnsFloat.roundToInt().coerceIn(2, 12),
+                                persist = true,
+                            )
                         }
-                        lastDistance = 0f
                     }
                 }
             }
-        },
+            .graphicsLayer {
+                // Continuous preview scale. At rest columnsFloat ==
+                // settledColumns, so scale is exactly 1.
+                val scale = settledColumns / columnsFloat.coerceIn(2f, 12f)
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = pinchOrigin
+                clip = true
+            },
     ) {
         grouped.forEach { (label, groupItems) ->
             if (label.isNotEmpty()) {
@@ -951,18 +1133,21 @@ fun TimelineGrid(
                         label,
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.onSurface,
-                        modifier = Modifier.animateItem().padding(
+                        modifier = Modifier.padding(
                             start = DesignTokens.Space.ScreenPadding,
                             top = DesignTokens.Space.Md, bottom = DesignTokens.Space.Xs,
                         ),
                     )
                 }
             }
+            // Stable keys, and deliberately NO animateItem(): placement
+            // animation across a column-count change is what overlapped
+            // cells in the old build. The settle scale already provides
+            // the motion; the single relayout lands cleanly.
             items(groupItems, key = { it.id }) { item ->
                 MediaCell(
                     item = item,
                     thumbPx = thumbPx,
-                    modifier = Modifier.animateItem(),
                     selected = item.id in selectedIds,
                     selectionMode = selectedIds.isNotEmpty(),
                     favorite = item.id in prefs.favorites,
@@ -1069,7 +1254,7 @@ private fun AlbumsTab(
         contentPadding = PaddingValues(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         DesignTokens.Space.TopBarClearance,
-            bottom = DesignTokens.Space.BottomBarClearance,
+            bottom = bottomNavClearance(),
         ),
     ) {
         item { SectionHeader("Pinned", actionLabel = "Customize") { navigate(Route.Settings) } }
@@ -1079,9 +1264,12 @@ private fun AlbumsTab(
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm),
             ) {
                 pinned.chunked(2).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                    Row(
+                        Modifier.height(IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm),
+                    ) {
                         rowItems.forEach { (key, icon, album) ->
-                            PinnedCard(album, icon, Modifier.weight(1f)) {
+                            PinnedCard(album, icon, Modifier.weight(1f).fillMaxHeight()) {
                                 navigate(Route.AlbumDetail(key, album.name))
                             }
                         }
@@ -1099,16 +1287,26 @@ private fun AlbumsTab(
         if (onThisDay != null && onThisDay.count > 0) {
             item { SectionHeader("On this day") }
             item {
-                GlassCard(
+                CleanCard(
                     Modifier.fillMaxWidth()
                         .padding(horizontal = DesignTokens.Space.ScreenPadding),
                     onClick = { navigate(Route.AlbumDetail("onthisday", "On this day")) },
                 ) {
                     Row(Modifier.padding(DesignTokens.Space.Md),
                         verticalAlignment = Alignment.CenterVertically) {
-                        onThisDay.cover?.let {
-                            MediaThumbnail(it, Modifier.size(56.dp)
+                        val memoryCover = onThisDay.cover
+                        if (memoryCover != null) {
+                            MediaThumbnail(memoryCover, Modifier.size(56.dp)
                                 .clip(RoundedCornerShape(DesignTokens.Radius.Sm)))
+                        } else {
+                            Box(
+                                Modifier.size(56.dp)
+                                    .clip(RoundedCornerShape(DesignTokens.Radius.Sm))
+                                    .background(colors.accent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.PhotoLibrary, null, tint = colors.accent)
+                            }
                         }
                         Spacer(Modifier.width(DesignTokens.Space.Sm))
                         Column(Modifier.weight(1f)) {
@@ -1132,7 +1330,10 @@ private fun AlbumsTab(
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.Md),
             ) {
                 shown.chunked(3).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         rowItems.forEach { album ->
                             AlbumCard(album, Modifier.weight(1f)) {
                                 navigate(Route.AlbumDetail(album.id, album.name))
@@ -1142,7 +1343,7 @@ private fun AlbumsTab(
                     }
                 }
                 if (visibleAlbums.size > 9) {
-                    GlassCard(Modifier.fillMaxWidth(), onClick = { navigate(Route.AllAlbums) }) {
+                    CleanCard(Modifier.fillMaxWidth(), onClick = { navigate(Route.AllAlbums) }) {
                         Row(Modifier.padding(DesignTokens.Space.Md),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Folder, null, tint = colors.accent)
@@ -1163,7 +1364,7 @@ private fun AlbumsTab(
 
         item { SectionHeader("Creativity") }
         item {
-            GlassCard(
+            CleanCard(
                 Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding),
             ) {
                 SettingRow(Icons.Filled.GridView, "Collage",
@@ -1174,7 +1375,7 @@ private fun AlbumsTab(
 
         item { SectionHeader("More") }
         item {
-            GlassCard(
+            CleanCard(
                 Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding),
             ) {
                 Column {
@@ -1200,32 +1401,52 @@ private fun AlbumsTab(
 @Composable
 fun PinnedCard(album: Album, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalLumaColors.current
-    GlassCard(modifier.height(DesignTokens.Size.PinnedCardHeight), onClick = onClick) {
-        Row(Modifier.padding(DesignTokens.Space.Sm), verticalAlignment = Alignment.CenterVertically) {
+    // CleanCard (opaque), not GlassCard: no white band. Height is a
+    // minimum so a two-line name grows the card instead of clipping.
+    CleanCard(modifier.heightIn(min = DesignTokens.Size.PinnedCardHeight), onClick = onClick) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             val cover = album.cover
             if (cover != null) {
                 MediaThumbnail(
                     cover,
-                    Modifier.size(56.dp).clip(RoundedCornerShape(DesignTokens.Radius.Sm)),
+                    Modifier.size(48.dp).clip(RoundedCornerShape(DesignTokens.Radius.Sm)),
+                    sizePx = 256,
                 )
             } else {
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(DesignTokens.Radius.Sm))
+                    Modifier.size(48.dp).clip(RoundedCornerShape(DesignTokens.Radius.Sm))
                         .background(colors.accent.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(icon, null, tint = colors.accent)
                 }
             }
-            Spacer(Modifier.width(DesignTokens.Space.Sm))
-            Column {
-                Text(album.name, style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(DesignTokens.Space.Xs))
+            // weight(1f) + smaller name + up to 2 lines: "Screenshots"
+            // always shows in full (was truncated to "Screens..." at
+            // titleMedium with a 56dp cover and an unweighted column).
+            Column(Modifier.weight(1f)) {
+                Text(
+                    album.name,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 13.sp, lineHeight = 16.sp,
+                    ),
+                    color = colors.onSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, tint = colors.onSurfaceMuted, modifier = Modifier.size(16.dp))
+                    Icon(icon, null, tint = colors.onSurfaceMuted,
+                        modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("${album.count}", style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceMuted)
+                    Text(
+                        "${album.count}",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                        color = colors.onSurfaceMuted, maxLines = 1,
+                    )
                 }
             }
         }
@@ -1236,35 +1457,72 @@ fun PinnedCard(album: Album, icon: ImageVector, modifier: Modifier = Modifier, o
 @Composable
 fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalLumaColors.current
+    // NOTE: no clip on the whole column. The old
+    // clip(RoundedCornerShape(AlbumCover)) wrapped cover + name + count,
+    // and with no explicit lineHeight the count glyphs were sliced at
+    // the top on Bishal's phone ("120" -> "'20"). Only the cover clips
+    // now; name reserves a fixed two-line block and the count gets an
+    // explicit lineHeight, so counts are fully visible and aligned.
     Column(
-        modifier
-            .clip(RoundedCornerShape(DesignTokens.Radius.AlbumCover))
-            .combinedClickable(onClick = onClick, onLongClick = {}),
+        modifier.combinedClickable(onClick = onClick, onLongClick = {}),
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
-                .clip(RoundedCornerShape(DesignTokens.Radius.AlbumCover)),
+                .clip(RoundedCornerShape(DesignTokens.Radius.AlbumCover))
+                .background(colors.surface),
         ) {
             val cover = album.cover
             if (cover != null) {
-                MediaThumbnail(cover, Modifier.fillMaxSize())
+                // Video covers get a real frame via MediaThumbnail
+                // (never the black first frame); the play badge marks
+                // video albums at a glance.
+                MediaThumbnail(cover, Modifier.fillMaxSize(), sizePx = 384)
+                if (cover.isVideo) {
+                    Box(
+                        Modifier.align(Alignment.BottomStart)
+                            .padding(DesignTokens.Space.Xs)
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow, contentDescription = "Video album",
+                            tint = Color.White, modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             } else {
-                Box(Modifier.fillMaxSize().background(colors.surface),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Folder, null, tint = colors.onSurfaceMuted)
+                // Empty album: clean placeholder, not a blank rectangle.
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(colors.accent.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Folder, contentDescription = null,
+                        tint = colors.onSurfaceMuted,
+                        modifier = Modifier.fillMaxSize(0.34f),
+                    )
                 }
             }
-            Box(
-                Modifier.fillMaxSize()
-                    .clip(RoundedCornerShape(DesignTokens.Radius.AlbumCover))
-                    .background(Color.Transparent),
-            )
         }
-        Spacer(Modifier.height(DesignTokens.Space.Xxs))
-        Text(album.name, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-        Text("${album.count}", style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceMuted)
+        Spacer(Modifier.height(DesignTokens.Space.Xs))
+        Text(
+            album.name,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+            color = colors.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.heightIn(min = 36.dp),
+        )
+        Text(
+            "${album.count}",
+            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+            color = colors.onSurfaceMuted,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 1.dp),
+        )
     }
 }
 
@@ -1311,7 +1569,8 @@ private fun SearchTab(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.statusBarsPadding().height(DesignTokens.Space.TopBarClearance))
+        // No title bar on this tab: field sits right under the status bar.
+        Spacer(Modifier.statusBarsPadding().height(DesignTokens.Space.Sm))
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             placeholder = { Text("Search name, album, date…") },
@@ -1381,13 +1640,12 @@ private fun MoreTab(
         contentPadding = PaddingValues(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         DesignTokens.Space.TopBarClearance,
-            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                DesignTokens.Space.BottomBarClearance,
+            bottom = bottomNavClearance(),
         ),
     ) {
         item { SectionHeader("Creativity") }
         item {
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
+            CleanCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
                 Column {
                     SettingRow(Icons.Filled.GridView, "Collage",
                         subtitle = "Combine 2–6 photos",
@@ -1404,7 +1662,7 @@ private fun MoreTab(
         }
         item {
             CollapsibleSection("Library", summary = "Favorites · Screenshots · Videos", initiallyExpanded = true) {
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
+            CleanCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
                 Column {
                     SettingRow(Icons.Filled.Favorite, "Favorites",
                         subtitle = "${virtualAlbum("favorites").count} items",
@@ -1427,7 +1685,7 @@ private fun MoreTab(
         }
         item { SectionHeader("Tools") }
         item {
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
+            CleanCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.ScreenPadding)) {
                 Column {
                     SettingRow(Icons.Filled.Storage, "Free up space",
                         subtitle = "Large files, duplicates, screenshots",
@@ -1561,7 +1819,7 @@ fun AllAlbumsScreen(
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         DesignTokens.Space.TopBarClearance,
-                    bottom = DesignTokens.Space.BottomBarClearance,
+                    bottom = bottomNavClearance(),
                     start = DesignTokens.Space.ScreenPadding,
                     end = DesignTokens.Space.ScreenPadding,
                 ),
@@ -1575,14 +1833,25 @@ fun AllAlbumsScreen(
                 }
                 items(deviceAlbums, key = { it.id }) { album ->
                     val hidden = album.id in prefs.hiddenAlbums
-                    GlassCard(Modifier.fillMaxWidth()) {
+                    CleanCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.padding(DesignTokens.Space.Sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            album.cover?.let {
-                                MediaThumbnail(it, Modifier.size(56.dp)
-                                    .clip(RoundedCornerShape(DesignTokens.Radius.Sm)))
+                            val rowCover = album.cover
+                            if (rowCover != null) {
+                                MediaThumbnail(rowCover, Modifier.size(56.dp)
+                                    .clip(RoundedCornerShape(DesignTokens.Radius.Sm)),
+                                    sizePx = 256)
+                            } else {
+                                Box(
+                                    Modifier.size(56.dp)
+                                        .clip(RoundedCornerShape(DesignTokens.Radius.Sm))
+                                        .background(colors.accent.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Folder, null, tint = colors.accent)
+                                }
                             }
                             Spacer(Modifier.width(DesignTokens.Space.Sm))
                             Column(Modifier.weight(1f)) {
@@ -1591,8 +1860,9 @@ fun AllAlbumsScreen(
                                     overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${album.count} items" + if (hidden) " · Hidden" else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                        .copy(lineHeight = 16.sp),
+                                    color = colors.onSurfaceMuted, maxLines = 1,
                                 )
                             }
                             GlassButton(null, "Open", { onOpen(album) })

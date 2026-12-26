@@ -420,8 +420,9 @@ fun SettingsScreen(
         }
         }
         Column(
+            // No background rectangle behind the glass top bar (v0.2.1:
+            // it rendered as a separate band around the pill).
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .background(colors.background.copy(alpha = 0.72f))
                 .statusBarsPadding(),
         ) {
             GlassTopBar(

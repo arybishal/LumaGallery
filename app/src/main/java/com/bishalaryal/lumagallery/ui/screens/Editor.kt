@@ -124,7 +124,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bishalaryal.lumagallery.data.AiModules
 import com.bishalaryal.lumagallery.data.MediaItem
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -134,11 +136,7 @@ import com.bishalaryal.lumagallery.data.MediaRepository
 import com.bishalaryal.lumagallery.data.Prefs
 import com.bishalaryal.lumagallery.data.formatSize
 import com.bishalaryal.lumagallery.ui.elements.BarIconButton
-import com.bishalaryal.lumagallery.ui.elements.FilterChip
 import com.bishalaryal.lumagallery.ui.elements.LumaSlider
-import com.bishalaryal.lumagallery.ui.elements.GlassPanel
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.bishalaryal.lumagallery.ui.theme.DesignTokens
 import com.bishalaryal.lumagallery.ui.theme.LocalLumaColors
 import kotlinx.coroutines.Dispatchers
@@ -920,19 +918,40 @@ private val MarkupColors = listOf(
     0xFF0A84FF.toInt(), 0xFFBF5AF2.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(),
 )
 
+// Xiaomi-reference editor palette (v0.2.1, Bishal's reference): flat clean
+// background, small grey tool chips, amber/yellow selected chip + tab pill
+// with black text/icon. Local to the editor; shared elements/tokens untouched.
+private val EditorYellow = DesignTokens.Editor.SelectedYellow
+private fun editorFlatBg(dark: Boolean): Color =
+    if (dark) DesignTokens.Editor.FlatBgDark else DesignTokens.Editor.FlatBgLight
+private fun editorChipBg(dark: Boolean): Color =
+    if (dark) DesignTokens.Editor.ChipBgDark else DesignTokens.Editor.ChipBgLight
+
+/** Editor-local chip (grey pill, yellow+black when selected). Replaces the
+ *  shared glass/accent FilterChip inside the editor only. */
+@Composable
+private fun EditorChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalLumaColors.current
+    Box(
+        Modifier.heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+            .background(if (selected) EditorYellow else editorChipBg(colors.dark),
+                RoundedCornerShape(DesignTokens.Radius.Pill))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            color = if (selected) Color.Black else colors.onSurface)
+    }
+}
+
 @Composable
 fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalLumaColors.current
     val scope = rememberCoroutineScope()
-    // Glass-everywhere (v0.2.0): preview is the recorded layer; tool panel +
-    // tab bar are siblings BELOW it drawing real backdrop blur. The panel is
-    // never inside the recorded layer (Cine Portrait crash lesson).
-    val editorBg = colors.viewerBackground
-    val editorBackdrop = rememberLayerBackdrop {
-        drawRect(editorBg)
-        drawContent()
-    }
+    // v0.2.1 Xiaomi reference: flat clean background, no glass panel/band.
     var source by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var state by remember(item.id) { mutableStateOf(EditState()) }
     var past by remember(item.id) { mutableStateOf<List<EditState>>(emptyList()) }
@@ -1285,7 +1304,7 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
     }
     Column(
         Modifier.fillMaxSize()
-            .background(colors.viewerBackground)
+            .background(editorFlatBg(colors.dark))
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -1328,13 +1347,12 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
         // Preview (one surface)
         Box(
             Modifier.fillMaxWidth().weight(1f)
-                .layerBackdrop(editorBackdrop)
                 .padding(horizontal = DesignTokens.Space.Md),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = displayBitmap
             if (bmp == null) {
-                CircularProgressIndicator(color = colors.accent)
+                CircularProgressIndicator(color = EditorYellow)
             } else if (tab == 0 && !comparing) {
                 CropPreview(bmp, state,
                     onCropChange = { update(it, commitNow = false) },
@@ -1382,14 +1400,8 @@ fun EditorScreen(item: MediaItem, prefs: Prefs, actions: Actions, onBack: () -> 
             }
         }
 
-        // Tab panels + tab bar on one floating glass panel (real blur of preview)
-        GlassPanel(
-            backdrop = editorBackdrop,
-            modifier = Modifier.fillMaxWidth()
-                .padding(horizontal = DesignTokens.Space.Sm)
-                .padding(bottom = DesignTokens.Space.Sm),
-        ) {
-        Column {
+        // Tab panels + tab bar: flat on the editor background (no glass panel)
+        Column(Modifier.fillMaxWidth().padding(bottom = DesignTokens.Space.Sm)) {
         when (tab) {
             0 -> CropPanel(state, previewSource, ::update, { commit() }, ::resetAll)
             1 -> AiPanel(
@@ -1467,12 +1479,10 @@ cutoutModuleReady = false,
             else -> MarkupPanel(state, ::update)
         }
 
-        // Bottom tabs
+        // Bottom tabs: all 6 always visible (equal weight, no scrolling/clipping)
         Row(
             Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = DesignTokens.Space.Sm, vertical = DesignTokens.Space.Sm),
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Xs),
+                .padding(horizontal = DesignTokens.Space.Xs, vertical = DesignTokens.Space.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listOf("Crop", "AI Edit", "Adjust", "Filter", "Watermark", "Markup")
@@ -1480,19 +1490,19 @@ cutoutModuleReady = false,
                 val selected = tab == i
                 Text(
                     label,
-                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = 11.sp, letterSpacing = (-0.3).sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) Color.White else colors.onSurfaceMuted,
-                    modifier = Modifier
+                    color = if (selected) Color.Black else colors.onSurfaceMuted,
+                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                    modifier = Modifier.weight(1f)
                         .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
-                        .background(if (selected) colors.accent else Color.Transparent)
+                        .background(if (selected) EditorYellow else Color.Transparent)
                         .clickable(role = Role.Tab) { tab = i }
-                        .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
+                        .padding(horizontal = 2.dp, vertical = DesignTokens.Space.Sm),
                 )
             }
         }
-        } // Column inside GlassPanel
-        } // GlassPanel
+        } // Column: tab panel + bottom tabs
     }
 
     ocrText?.let { text ->
@@ -1602,7 +1612,7 @@ private fun AiTouchOverlay(
                     for (pt in strokePoints.drop(1)) {
                         path.lineTo(rect[0] + pt.first * rect[2], rect[1] + pt.second * rect[3])
                     }
-                    drawPath(path, colors.accent.copy(alpha = 0.55f),
+                    drawPath(path, EditorYellow.copy(alpha = 0.55f),
                         style = Stroke(width = rect[2] * 0.09f, cap = StrokeCap.Round,
                             join = StrokeJoin.Round))
                 }
@@ -1742,18 +1752,17 @@ private fun ToolCard(
 ) {
     val colors = LocalLumaColors.current
     Box(
-        Modifier.width(96.dp).height(80.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.88f) else colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha))
-            .border(1.dp, if (selected) colors.accent else colors.glassBorder, RoundedCornerShape(16.dp))
+        Modifier.width(96.dp).height(74.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) EditorYellow else editorChipBg(colors.dark))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(DesignTokens.Space.Sm),
     ) {
         Icon(icon, contentDescription = label,
-            tint = if (selected) Color.White else colors.onSurface,
-            modifier = Modifier.align(Alignment.TopEnd).size(28.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium,
-            color = if (selected) Color.White else colors.onSurface,
+            tint = if (selected) Color.Black else colors.onSurface,
+            modifier = Modifier.align(Alignment.TopEnd).size(26.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, softWrap = false,
+            color = if (selected) Color.Black else colors.onSurface,
             modifier = Modifier.align(Alignment.BottomStart), maxLines = 1)
     }
 }
@@ -1771,30 +1780,24 @@ private fun CropPanel(
                 update(state.copy(flipH = !state.flipH), true)
             }
             Spacer(Modifier.weight(1f))
-            Text("Reset", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface,
+            Text("Reset", style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceMuted,
                 modifier = Modifier.clip(RoundedCornerShape(DesignTokens.Radius.Pill))
                     .clickable(role = Role.Button) { resetAll() }
-                    .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Sm))
+                    .padding(horizontal = DesignTokens.Space.Sm, vertical = DesignTokens.Space.Xs))
             Spacer(Modifier.weight(1f))
             BarIconButton(Icons.Filled.CropRotate, "Rotate 90 degrees") {
                 update(state.copy(rotation90 = (state.rotation90 + 1) % 4), true)
             }
         }
-        // Straighten ruler
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Straighten", style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceMuted)
-            Spacer(Modifier.width(DesignTokens.Space.Sm))
-            Text("${state.straighten.roundToInt()}°",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-        }
+        // Straighten ruler (no label row, per reference)
         StraightenRuler(state.straighten,
             onChange = { update(state.copy(straighten = it), false) },
             onFinished = commit)
         if (aspectOpen) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Xs)) {
                 items(listOf("Free", "Original", "1:1", "4:5", "3:4", "4:3", "16:9", "9:16")) { label ->
-                    FilterChip(label, state.aspect == label, {
+                    EditorChip(label, state.aspect == label, {
                         val bmp = previewSource
                         val rect = if (bmp != null) cropForAspect(label, bmp.width, bmp.height)
                             else floatArrayOf(0f, 0f, 1f, 1f)
@@ -1863,16 +1866,18 @@ private fun StraightenRuler(angle: Float, onChange: (Float) -> Unit, onFinished:
         for (deg in -30..30 step 2) {
             val x = size.width * (deg + 30) / 60f
             val isCenter = deg == 0
-            val len = if (deg % 10 == 0) 22f else 13f
+            val len = if (isCenter) 30f else if (deg % 10 == 0) 22f else 13f
             drawLine(
-                color = if (isCenter) colors.accent else colors.onSurfaceMuted.copy(alpha = 0.55f),
+                color = if (isCenter) EditorYellow else colors.onSurfaceMuted.copy(alpha = 0.55f),
                 start = Offset(x, midY - len / 2f), end = Offset(x, midY + len / 2f),
                 strokeWidth = if (isCenter) 5f else 3f,
             )
         }
-        // current angle marker
-        val mx = size.width * (angle + 30f) / 60f
-        drawLine(colors.accent, Offset(mx, midY - 20f), Offset(mx, midY + 20f), strokeWidth = 6f)
+        // current angle marker (at 0 the yellow centre tick is the marker)
+        if (abs(angle) > 0.5f) {
+            val mx = size.width * (angle + 30f) / 60f
+            drawLine(colors.onSurface, Offset(mx, midY - 20f), Offset(mx, midY + 20f), strokeWidth = 6f)
+        }
     }
 }
 
@@ -1895,18 +1900,19 @@ private fun AiGroup(
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(DesignTokens.Radius.Pill))
-                .background(colors.glassSurface.copy(alpha = DesignTokens.Glass.ChipAlpha),
+                .background(if (expanded) EditorYellow else editorChipBg(colors.dark),
                     RoundedCornerShape(DesignTokens.Radius.Pill))
-                .border(1.dp, colors.glassBorder, RoundedCornerShape(DesignTokens.Radius.Pill))
                 .clickable(role = Role.Button) { onToggle() }
                 .semantics { contentDescription = "$title AI group" }
                 .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                color = if (expanded) Color.Black else colors.onSurface,
                 modifier = Modifier.weight(1f))
-            Text(if (expanded) "▾" else "▸", color = colors.onSurfaceMuted,
+            Text(if (expanded) "▾" else "▸",
+                color = if (expanded) Color.Black else colors.onSurfaceMuted,
                 style = MaterialTheme.typography.bodyMedium)
         }
         if (expanded) {
@@ -1942,7 +1948,7 @@ private fun ColorSwatches(colorsList: List<Int>, selected: Int, onPick: (Int) ->
                 Modifier.size(40.dp).clip(CircleShape)
                     .background(Color(c), CircleShape)
                     .border(if (c == selected) 3.dp else 1.dp,
-                        if (c == selected) colors.onSurface else colors.glassBorder, CircleShape)
+                        if (c == selected) EditorYellow else colors.onSurfaceMuted.copy(alpha = 0.4f), CircleShape)
                     .clickable(role = Role.Button) { onPick(c) }
                     .semantics { contentDescription = "Pick color" },
             )
@@ -1977,7 +1983,7 @@ private fun AiPanel(
                 color = colors.onSurface)
             if (busy) {
                 Spacer(Modifier.width(DesignTokens.Space.Sm))
-                CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(20.dp))
+                CircularProgressIndicator(color = EditorYellow, modifier = Modifier.size(20.dp))
             }
         }
         Text(
@@ -2013,9 +2019,9 @@ private fun AiPanel(
                     update(state.copy(bgColor = it, bgPhoto = false), true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
-                    FilterChip("Color background", !state.bgPhoto,
+                    EditorChip("Color background", !state.bgPhoto,
                         { update(state.copy(bgPhoto = false), true) })
-                    FilterChip("Photo background", state.bgPhoto, { onPickBgPhoto() })
+                    EditorChip("Photo background", state.bgPhoto, { onPickBgPhoto() })
                 }
             }
         }
@@ -2055,14 +2061,14 @@ private fun AiPanel(
                 Spacer(Modifier.height(DesignTokens.Space.Xs))
                 Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
                     listOf("35x45", "51x51", "33x48").forEach { size ->
-                        FilterChip("$size mm", state.idSize == size,
+                        EditorChip("$size mm", state.idSize == size,
                             { update(state.copy(idSize = size), true) })
                     }
                 }
                 Spacer(Modifier.height(DesignTokens.Space.Xs))
                 ColorSwatches(listOf(0xFFFFFFFF.toInt(), 0xFF2E6FF2.toInt(), 0xFF7EC8F7.toInt()),
                     state.bgColor) { update(state.copy(bgColor = it, bgPhoto = false), true) }
-                FilterChip("Save print sheet (4×6)", false, { onIdPrintSheet() })
+                EditorChip("Save print sheet (4×6)", false, { onIdPrintSheet() })
             }
         }
 
@@ -2119,20 +2125,20 @@ private fun AiPanel(
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceMuted)
             if (aiTool == "TapSelect") {
                 Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Sm)) {
-                    FilterChip("Cut out", state.aiMode == "TapRemove",
+                    EditorChip("Cut out", state.aiMode == "TapRemove",
                         { update(state.copy(aiMode = "TapRemove"), true) })
-                    FilterChip("Blur rest", state.aiMode == "TapBlur",
+                    EditorChip("Blur rest", state.aiMode == "TapBlur",
                         { update(state.copy(aiMode = "TapBlur"), true) })
-                    FilterChip("Color pop", state.aiMode == "TapColor",
+                    EditorChip("Color pop", state.aiMode == "TapColor",
                         { update(state.copy(aiMode = "TapColor"), true) })
                 }
             }
             if (state.aiKind == "Eraser" && state.eraserStrokes.isNotEmpty()) {
-                FilterChip("Clear eraser strokes", false,
+                EditorChip("Clear eraser strokes", false,
                     { update(state.copy(aiKind = "None", eraserStrokes = emptyList()), true) })
             }
             if (!eraserModuleReady) {
-                FilterChip("Download Object Eraser model", false,
+                EditorChip("Download Object Eraser model", false,
                     { onDownloadModule("migan-eraser") })
             }
         }
@@ -2194,17 +2200,19 @@ private fun AdjustPanel(
     var group by remember { mutableStateOf("Tone") }
     var tool by remember { mutableStateOf("Exposure") }
     Column(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.Space.Md)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Lg)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Xs)) {
             AdjustGroups.keys.forEach { name ->
-                Text(name, style = MaterialTheme.typography.bodyLarge,
+                Text(name, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (group == name) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (group == name) colors.onSurface else colors.onSurfaceMuted,
+                    color = if (group == name) Color.Black else colors.onSurface,
                     modifier = Modifier.clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                        .background(if (group == name) EditorYellow
+                            else editorChipBg(colors.dark))
                         .clickable(role = Role.Tab) {
                             group = name
                             tool = AdjustGroups[name]!!.first().first
                         }
-                        .padding(horizontal = DesignTokens.Space.Sm, vertical = DesignTokens.Space.Xs))
+                        .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2254,7 +2262,7 @@ private fun FilterPanel(
         ) {
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
-                    .background(colors.surface.copy(alpha = 0.85f))
+                    .background(editorChipBg(colors.dark))
                     .clickable(role = Role.Button) { expanded = !expanded }
                     .semantics { contentDescription = "Expand filter categories" },
                 contentAlignment = Alignment.Center,
@@ -2263,7 +2271,9 @@ private fun FilterPanel(
                     tint = colors.onSurfaceMuted)
             }
             Box(
-                Modifier.size(44.dp)
+                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (state.filter == "None") EditorYellow
+                        else editorChipBg(colors.dark))
                     .clickable(role = Role.Button) {
                         update(state.copy(filter = "None"), true)
                     }
@@ -2271,16 +2281,18 @@ private fun FilterPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.Block, contentDescription = null,
-                    tint = if (state.filter == "None") colors.accent else colors.onSurfaceMuted,
+                    tint = if (state.filter == "None") Color.Black else colors.onSurfaceMuted,
                     modifier = Modifier.size(28.dp))
             }
             listOf("Favorites", "Popular", "Film", "Classic").forEach { name ->
-                Text(name, style = MaterialTheme.typography.bodyLarge,
+                Text(name, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (category == name) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (category == name) colors.onSurface else colors.onSurfaceMuted,
+                    color = if (category == name) Color.Black else colors.onSurface,
                     modifier = Modifier.clip(RoundedCornerShape(DesignTokens.Radius.Pill))
+                        .background(if (category == name) EditorYellow
+                            else editorChipBg(colors.dark))
                         .clickable(role = Role.Tab) { category = name }
-                        .padding(horizontal = DesignTokens.Space.Sm, vertical = DesignTokens.Space.Xs))
+                        .padding(horizontal = DesignTokens.Space.Md, vertical = DesignTokens.Space.Xs))
             }
         }
         if (expanded) {
@@ -2316,7 +2328,7 @@ private fun FilterPanel(
                             .clip(RoundedCornerShape(14.dp))
                             .border(
                                 if (state.filter == def.name) 3.dp else 0.dp,
-                                if (state.filter == def.name) colors.accent else Color.Transparent,
+                                if (state.filter == def.name) EditorYellow else Color.Transparent,
                                 RoundedCornerShape(14.dp),
                             )
                             .clickable(role = Role.Button) {
@@ -2344,7 +2356,7 @@ private fun FilterPanel(
                                 if (def.name in prefs.filterFavorites) Icons.Filled.Favorite
                                 else Icons.Filled.FavoriteBorder,
                                 contentDescription = null,
-                                tint = if (def.name in prefs.filterFavorites) colors.accent
+                                tint = if (def.name in prefs.filterFavorites) EditorYellow
                                     else Color.White,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -2375,13 +2387,8 @@ private fun WatermarkPanel(
                 Box(
                     Modifier.size(76.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surface.copy(alpha = 0.85f))
-                        .border(
-                            if (state.frame == ratio) 2.dp else 1.dp,
-                            if (state.frame == ratio) colors.accent
-                                else colors.onSurfaceMuted.copy(alpha = 0.35f),
-                            RoundedCornerShape(14.dp),
-                        )
+                        .background(if (state.frame == ratio) EditorYellow
+                            else editorChipBg(colors.dark))
                         .clickable(role = Role.Button) {
                             update(state.copy(frame = ratio), true)
                         },
@@ -2389,10 +2396,13 @@ private fun WatermarkPanel(
                 ) {
                     if (ratio == "None") {
                         Icon(Icons.Filled.Block, contentDescription = "No frame",
-                            tint = colors.onSurfaceMuted, modifier = Modifier.size(30.dp))
+                            tint = if (state.frame == ratio) Color.Black
+                                else colors.onSurfaceMuted,
+                            modifier = Modifier.size(30.dp))
                     } else {
                         Text(ratio, style = MaterialTheme.typography.titleMedium,
-                            color = colors.onSurface)
+                            color = if (state.frame == ratio) Color.Black
+                                else colors.onSurface)
                     }
                 }
             }
@@ -2409,7 +2419,7 @@ private fun WatermarkPanel(
                             Modifier.size(40.dp).clip(CircleShape).background(c)
                                 .border(
                                     if (state.frameColor == name) 3.dp else 1.dp,
-                                    if (state.frameColor == name) colors.accent
+                                    if (state.frameColor == name) EditorYellow
                                         else colors.onSurfaceMuted.copy(alpha = 0.4f),
                                     CircleShape,
                                 )
@@ -2450,7 +2460,7 @@ private fun WatermarkPanel(
         ) {
             listOf("Bottom right", "Bottom left", "Bottom center", "Center",
                 "Top right", "Top left").forEach { pos ->
-                FilterChip(pos, state.watermarkPos == pos, {
+                EditorChip(pos, state.watermarkPos == pos, {
                     update(state.copy(watermarkPos = pos), true)
                 })
             }
@@ -2480,7 +2490,7 @@ private fun WatermarkPanel(
                     Modifier.size(40.dp).clip(CircleShape).background(c)
                         .border(
                             if (state.watermarkColor == name) 3.dp else 1.dp,
-                            if (state.watermarkColor == name) colors.accent
+                            if (state.watermarkColor == name) EditorYellow
                                 else colors.onSurfaceMuted.copy(alpha = 0.4f),
                             CircleShape,
                         )
@@ -2518,7 +2528,7 @@ private fun ColorRow(selected: Int, onPick: (Int) -> Unit) {
                 Modifier.size(40.dp).clip(CircleShape).background(Color(c))
                     .border(
                         if (selected == c) 3.dp else 1.dp,
-                        if (selected == c) colors.accent
+                        if (selected == c) EditorYellow
                             else colors.onSurfaceMuted.copy(alpha = 0.4f),
                         CircleShape,
                     )
@@ -2720,7 +2730,7 @@ private fun MarkupPanel(state: EditState, update: (EditState, Boolean) -> Unit) 
         when (MarkupUi.tool) {
             "Shapes" -> Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Xs)) {
                 listOf("Rect", "Circle", "Arrow", "Line").forEach { s ->
-                    FilterChip(s, MarkupUi.shape == s, { MarkupUi.shape = s })
+                    EditorChip(s, MarkupUi.shape == s, { MarkupUi.shape = s })
                 }
             }
             "Text" -> {
@@ -2740,7 +2750,7 @@ private fun MarkupPanel(state: EditState, update: (EditState, Boolean) -> Unit) 
             "Sticker" -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.Xs)) {
                     listOf("Star", "Heart", "Check", "Arrow").forEach { s ->
-                        FilterChip(s, MarkupUi.sticker == s, { MarkupUi.sticker = s })
+                        EditorChip(s, MarkupUi.sticker == s, { MarkupUi.sticker = s })
                     }
                 }
                 Text("Tap photo to place. Drag sticker to move.",
@@ -2777,8 +2787,7 @@ private fun MarkupPanel(state: EditState, update: (EditState, Boolean) -> Unit) 
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface.copy(alpha = 0.92f))
-                .border(1.dp, colors.glassBorder, RoundedCornerShape(24.dp))
+                .background(editorChipBg(colors.dark))
                 .padding(vertical = DesignTokens.Space.Sm),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -2794,8 +2803,7 @@ private fun MarkupPanel(state: EditState, update: (EditState, Boolean) -> Unit) 
             tools.forEach { (name, icon) ->
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (MarkupUi.tool == name) colors.accent.copy(alpha = 0.18f)
-                            else Color.Transparent)
+                        .background(if (MarkupUi.tool == name) EditorYellow else Color.Transparent)
                         .clickable(role = Role.Button) {
                             MarkupUi.tool = name
                             MarkupUi.signatureMode = name == "Signature"
@@ -2804,7 +2812,7 @@ private fun MarkupPanel(state: EditState, update: (EditState, Boolean) -> Unit) 
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(icon, contentDescription = null,
-                        tint = if (MarkupUi.tool == name) colors.accent else colors.onSurface,
+                        tint = if (MarkupUi.tool == name) Color.Black else colors.onSurface,
                         modifier = Modifier.size(26.dp))
                 }
             }

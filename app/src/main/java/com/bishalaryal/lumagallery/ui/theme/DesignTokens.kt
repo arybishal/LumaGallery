@@ -64,18 +64,35 @@ object DesignTokens {
         val Scrim = Color(0xFF000000)
     }
 
+    // ---- Editor reference style (Bishal, v0.2.1 Xiaomi reference) ----
+    object Editor {
+        val SelectedYellow = Color(0xFFFFB300)
+        val FlatBgLight = Color(0xFFF6F6F6)
+        val FlatBgDark = Color(0xFF000000)
+        val ChipBgLight = Color(0xFFECECEC)
+        val ChipBgDark = Color(0xFF2C2C2E)
+    }
+
     // ---- Liquid glass (Kyant Backdrop) ----
     object Glass {
         const val SurfaceAlpha = 0.42f        // onDrawSurface rect alpha (light/dark)
-        const val FallbackAlpha = 0.78f       // plain translucent fallback alpha
-        const val CardAlpha = 0.66f           // in-content translucent cards (no backdrop)
+        const val FallbackAlpha = 0.90f       // v0.2.1: was 0.78 — bars/buttons readable over photos without backdrop
+        const val CardAlpha = 0.82f           // v0.2.1: was 0.66 — one uniform card material, no white band (see GlassCard)
         // v0.2.0 glass-everywhere pass (Bishal): one token set for every surface.
-        const val PanelAlpha = 0.72f          // editor tool panels / tab bar tint
-        const val ChipAlpha = 0.58f           // filter chips, collapsible headers
-        const val DialogAlpha = 0.90f         // dialogs/sheets/menus (separate windows)
+        const val PanelAlpha = 0.86f          // v0.2.1: was 0.72 — editor panels readable over photos
+        const val ChipAlpha = 0.74f           // v0.2.1: was 0.58 — filter chips, collapsible headers
+        const val DialogAlpha = 0.95f         // dialogs/sheets/menus (separate windows); v0.2.1 raised from 0.90 — Bishal: text unreadable over photos
+        const val UpdateCardAlpha = 0.96f     // frosted update card over any photo (v0.2.1 readability fix)
         const val HighlightAlpha = 0.35f      // top edge highlight on glass
-        val BarShadow = 12.dp                 // floating bars
-        val CardShadow = 3.dp                 // in-content cards (subtle)
+        // v0.2.1: NO elevation shadow on any translucent glass surface.
+        // Modifier.shadow(clip=false) under a translucent background renders
+        // the shadow silhouette THROUGH the surface as a grey frame with a
+        // white rectangle band inside (Bishal's Albums/More/Settings
+        // screenshots); shadow-less chips/headers were clean. Depth now
+        // comes from the 1dp glass border + alpha. Tokens kept (unused)
+        // only so DESIGN.md history stays readable — do not re-apply.
+        val BarShadow = 12.dp                 // deprecated v0.2.1, unused
+        val CardShadow = 3.dp                 // deprecated v0.2.1, unused
         const val BorderAlphaLight = 0.55f
         const val BorderAlphaDark = 0.22f
         val BlurRadius = 10.dp                // scaled by user intensity 0.5..1.5
@@ -121,8 +138,8 @@ object DesignTokens {
         val SelectionBadge = 26.dp
         val DurationBadgeHeight = 20.dp
         val UpdateCardWidth = 340.dp          // fixed-size update card (v0.1.2, DESIGN.md 6.25)
-        val UpdateCardHeight = 480.dp
-        val UpdatePagerHeight = 176.dp        // 4 feature bullets per page
+        val UpdateCardHeight = 548.dp          // v0.2.1: fixed card; pager flexes (weight) inside it
+        val UpdatePagerHeight = 216.dp        // v0.2.1: nominal pager height (pager uses weight(1f) in the fixed card)
     }
 
     // ---- Motion ----
@@ -210,6 +227,11 @@ fun LumaTheme(
         surface = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         surfaceContainer = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         surfaceContainerHigh = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerLow = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerLowest = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerHighest = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceBright = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceDim = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         onBackground = colors.onSurface, onSurface = colors.onSurface,
         onSurfaceVariant = colors.onSurfaceMuted, outline = colors.outline,
         error = colors.danger,
@@ -218,6 +240,11 @@ fun LumaTheme(
         surface = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         surfaceContainer = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         surfaceContainerHigh = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerLow = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerLowest = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceContainerHighest = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceBright = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
+        surfaceDim = colors.glassSurface.copy(alpha = DesignTokens.Glass.DialogAlpha),
         onBackground = colors.onSurface, onSurface = colors.onSurface,
         onSurfaceVariant = colors.onSurfaceMuted, outline = colors.outline,
         error = colors.danger,
