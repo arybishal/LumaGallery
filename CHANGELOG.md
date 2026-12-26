@@ -3,6 +3,9 @@
 All notable changes. APKs are published on GitHub Releases as
 `LumaGallery-vX.Y.Z.apk`; the in-app updater reads the latest release.
 
+## v0.4.1 — 2026-12-26 (pinch zoom root-cause fix)
+- Pinch zoom reworked: removed the whole-grid graphicsLayer scale that shrank the photo grid to a tiny centre cluster when pinching in (and cropped when pinching out). The continuous pinch value now drives fractional column cell sizes, so cells grow/shrink smoothly, the grid always fills the full width with a partial column sliding in at the edge (Samsung/Google Photos style), headers/grouping/thumbnail size stay frozen mid-pinch, and scroll re-anchors to the same photo on release. Applies to Photos, Search, Album detail and Trash (one shared grid component); Albums tab cards unchanged. Pinch math unit-tested standalone (exact full width at every integer 2-12, partial last column, continuity).
+
 ## v0.4.0 — 2026-12-26 (Pro polish + RAW Phase 2 + Phase 3, all phases complete)
 - Polish from Bishal's screenshot: Pro sliders yellow theme (not blue), Exposure value one line, last slider row never covered by tab bar, larger preview photo; same checks on Grade/Effects/Presets/Mask
 - RAW develop (LibRaw, CDDL-1.0, NOTICE + Settings > About): DNG + CR2/CR3/NEF/ARW/RAF/ORF/RW2/PEF/SRW as LibRaw supports; RAW badge in grid/viewer/picker; opens in Pro Develop with true White Balance Temp Kelvin/Tint + As Shot/Daylight/Cloudy/Shade/Tungsten, exposure EV + highlight recovery in decode, demosaic Fast/Quality, half-size cached preview, full-res export JPEG/PNG/TIFF; embedded-preview fallback with clear message if decode fails; camera/lens/ISO/aperture/shutter/focal in Details

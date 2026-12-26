@@ -378,10 +378,13 @@ flat clean background, small grey rounded tool chips (icon top-right,
 label bottom-left), selected chip/tab pill Editor.SelectedYellow
 #FFB300 with black text, ruler centre tick yellow, all 6 tabs
 (Crop/AI Edit/Adjust/Filter/Watermark/Markup) equal-weight visible,
-no glass panel, no white band — all editor tabs. Pinch grid: grid
-lays out at settled columns; during pinch only graphicsLayer scale
-(centroid-anchored, draw-phase), headers regroup once on settle —
-no mid-pinch relayout/flicker. Albums: pinned name full (wraps),
+no glass panel, no white band — all editor tabs. Pinch grid (v0.4.1 root-cause fix, Bishal video): NO whole-grid
+transform/scale ever (that shrank the grid to a centre cluster).
+Continuous pinch value drives fractional-column cell sizes
+(FractionalColumns): cells resize smoothly, grid always full width,
+partial column slides in at edge, headers/grouping/thumb size frozen
+mid-pinch, regroup + scroll re-anchor once on settle, snap to nearest
+2-12, Settings sync. Shared by Photos/Search/Album/Trash. Albums: pinned name full (wraps),
 counts fully visible, video covers show extracted first frame,
 clean placeholder thumbnails, scroll-edge scrim, last row clears
 floating nav (nav inset + BottomBarClearance). Search: one search
@@ -541,6 +544,8 @@ clear multi-selection / active search, then pop route, then non-Photos tab
   toggle, Develop/Grade/Effects/Presets, curves/HSL/wheels/split/LUT
   import+looks/scopes/presets+batch/JPEG-PNG-TIFF export, More picker,
   RAW honest Phase 2 note. Pro Mode section above.
+- 2026-12-26 — v0.4.1 pinch root-cause fix: whole-grid scale removed,
+  fractional-column cell-size pinch (full width always). §6.20b updated.
 - 2026-12-26 — v0.2.1 (Bishal's phone problems, all fixed together):
   update card frosted/readable, feature lines never clip; pinch grid
   continuous-scale smooth, stable headers; Albums pinned/counts/video

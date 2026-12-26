@@ -108,8 +108,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -938,25 +936,73 @@ fun SortSheetContent(prefs: Prefs, onDone: () -> Unit) {
 // ---------------- Grid ----------------
 
 /**
- * Timeline grid with butter-smooth pinch zoom (v0.2.1 rewrite).
+ * Pure pinch-grid math (unit-tested standalone, v0.4.1).
  *
- * Old behaviour (jitter evidence): columnsFloat was rounded to an Int on
- * every pinch move and fed straight into GridCells.Fixed + regrouping +
- * animateItem placement. Each integer crossing relaid-out the whole grid,
- * regrouped day/month/year headers mid-gesture, re-decoded thumbnails at
- * a new size and animated items into each other — overlap, jumps, header
- * flicker and blank gaps.
+ * Cell size for a FRACTIONAL column count: at columnsFloat = 3.5 the cell
+ * is exactly the width a 3.5-column grid would have, and ceil(3.5) = 4
+ * columns are laid out, so the 4th column is half-visible at the right
+ * edge — the grid always fills the full width, like Samsung/Google
+ * Photos. At an integer value the sizes sum to availableSize exactly.
+ * Cell size is continuous across integer crossings (no size jump), and
+ * LazyVerticalGrid placement guarantees cells never overlap.
+ */
+internal fun fractionalCellSizes(
+    availableSize: Int,
+    spacing: Int,
+    columnsFloat: Float,
+): List<Int> {
+    val cf = columnsFloat.coerceIn(2f, 12f)
+    val cols = kotlin.math.ceil(cf - 0.0001f).toInt().coerceIn(2, 12)
+    if (cf == cols.toFloat()) {
+        // Settled integer: distribute the remainder like GridCells.Fixed
+        // so sizes + spacing sum to availableSize exactly (no 1px clip).
+        val usable = availableSize - spacing * (cols - 1)
+        val base = usable / cols
+        val rem = usable % cols
+        return List(cols) { if (it < rem) base + 1 else base }
+    }
+    // Overflow is exactly (cols - cf) of a cell: the last column is
+    // partially visible by that fraction. Ceil fills the width fully.
+    val cell = kotlin.math.ceil((availableSize - spacing * (cols - 1)) / cf)
+        .toInt().coerceAtLeast(1)
+    return List(cols) { cell }
+}
+
+/** GridCells driven by the continuous pinch value; see [fractionalCellSizes]. */
+private class FractionalColumns(private val columnsFloat: Float) : GridCells {
+    override fun androidx.compose.ui.unit.Density.calculateCrossAxisCellSizes(
+        availableSize: Int,
+        spacing: Int,
+    ): List<Int> = fractionalCellSizes(availableSize, spacing, columnsFloat)
+
+    override fun equals(other: Any?): Boolean =
+        other is FractionalColumns && other.columnsFloat == columnsFloat
+
+    override fun hashCode(): Int = columnsFloat.hashCode()
+}
+
+/**
+ * Timeline grid with pinch zoom (v0.4.1 root-cause rework).
  *
- * New behaviour: the grid is laid out ONCE at [settledColumns]. During the
- * pinch nothing relayouts — a graphicsLayer scale (settled / columnsFloat,
- * anchored at the pinch centroid) continuously grows/shrinks the cells on
- * the draw thread. Headers, keys, grouping and thumbnail size are frozen
- * mid-gesture. On release columnsFloat animates to the nearest integer
- * (cell size is continuous across the swap: W/old * old/new = W/new),
- * then the grid relayouts/regroups exactly once and the value persists
- * to prefs (2..12, synced with Settings / sort sheet, which animate the
- * same way). Single-finger scroll, tap and long-press are untouched:
- * only two-finger moves are consumed.
+ * Why v0.2.1-v0.4.0 broke on the phone: the pinch preview was a
+ * graphicsLayer scale = settledColumns / columnsFloat applied to the
+ * WHOLE grid viewport. Pinching in from 3 to 12 columns scaled the
+ * entire screen of photos to 0.25x — a tiny cluster in the centre with
+ * huge blank margins (Bishal's video); pinching out scaled past 1x and
+ * cropped. Scaling the viewport is not zooming the cells.
+ *
+ * Now there is NO transform at all. The continuous pinch value feeds
+ * [FractionalColumns], so the actual cell size grows/shrinks smoothly
+ * and the grid always fills the full width (a partial column slides in
+ * at the edge mid-pinch, exactly like Samsung Gallery). Headers,
+ * grouping and thumbnail decode size stay frozen at [settledColumns]
+ * during the gesture (no flicker/regroup/re-decode), stable keys and
+ * no animateItem() mean no overlap. The lazy state keeps the first
+ * visible item anchored while cell size changes; on release the value
+ * animates to the nearest integer, then grouping/prefs update once and
+ * scroll re-anchors to the same photo. Single-finger scroll, tap and
+ * long-press are untouched: only two-finger moves are consumed.
+ * Used by Photos, Search, Album detail and Trash — one component.
  */
 @Composable
 fun TimelineGrid(
@@ -971,52 +1017,24 @@ fun TimelineGrid(
     val colors = LocalLumaColors.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 
-    // Laid-out column count; only changes once per settle, never mid-pinch.
+    // Settled column count: drives header grouping + thumbnail size.
+    // Changes only once per settle, never mid-pinch.
     var settledColumns by remember {
         mutableIntStateOf(prefs.gridColumns.coerceIn(2, 12))
     }
-    // Continuous pinch value; read inside graphicsLayer (draw phase), so
-    // updating it per move event never recomposes or relayouts the grid.
+    // Continuous pinch value; read in composition so FractionalColumns
+    // relayouts visible cells at the new size each move frame.
     var columnsFloat by remember {
         mutableFloatStateOf(prefs.gridColumns.coerceIn(2, 12).toFloat())
     }
     var pinching by remember { mutableStateOf(false) }
-    var pinchOrigin by remember { mutableStateOf(TransformOrigin.Center) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+    // Photo to re-anchor to after the one regroup at settle.
+    var pendingAnchorId by remember { mutableStateOf<Long?>(null) }
+    var pendingAnchorOffset by remember { mutableIntStateOf(0) }
 
-    fun settleTo(target: Int, persist: Boolean) {
-        val clamped = target.coerceIn(2, 12)
-        settleJob?.cancel()
-        settleJob = scope.launch {
-            // Animate the continuous value; the graphicsLayer scale follows
-            // it frame by frame, then one relayout/regroup at the end.
-            animate(
-                initialValue = columnsFloat,
-                targetValue = clamped.toFloat(),
-                animationSpec = tween(
-                    durationMillis = 230,
-                    easing = FastOutSlowInEasing,
-                ),
-            ) { value, _ -> columnsFloat = value }
-            columnsFloat = clamped.toFloat()
-            settledColumns = clamped
-            if (persist) prefs.updateColumns(clamped)
-        }
-    }
-
-    // External changes (Settings slider, sort-sheet +/-) animate the same
-    // smooth way instead of snapping. Guarded so our own persist at the
-    // end of a pinch settle (target == settled) is a no-op.
-    LaunchedEffect(prefs.gridColumns) {
-        val target = prefs.gridColumns.coerceIn(2, 12)
-        if (!pinching && settleJob?.isActive != true && target != settledColumns) {
-            settleTo(target, persist = false)
-        }
-    }
-
-    // Headers adapt to zoom — by SETTLED columns only, so they never
-    // flicker/regroup while fingers are down.
     val grouped = remember(items, groupByDay, settledColumns) {
         when {
             !groupByDay -> listOf("" to items)
@@ -1029,29 +1047,90 @@ fun TimelineGrid(
         }
     }
     val indexById = remember(items) { items.mapIndexed { i, it -> it.id to i }.toMap() }
-    // Thumbnail decode size follows settled columns only (no re-decode
-    // churn mid-pinch); the placeholder in MediaThumbnail fills every
-    // cell until its bitmap lands, so no blank gaps.
     val thumbPx = when {
         settledColumns <= 2 -> 640
         settledColumns <= 4 -> 384
         settledColumns <= 6 -> 256
         else -> 192
     }
+
+    // After regrouping at settle, scroll back to the same photo that was
+    // first visible before the regroup (flat index incl. headers).
+    LaunchedEffect(grouped) {
+        val anchorId = pendingAnchorId ?: return@LaunchedEffect
+        pendingAnchorId = null
+        var flat = 0
+        var target = -1
+        for ((label, groupItems) in grouped) {
+            if (label.isNotEmpty()) flat++
+            val pos = groupItems.indexOfFirst { it.id == anchorId }
+            if (pos >= 0) { target = flat + pos; break }
+            flat += groupItems.size
+        }
+        if (target >= 0) {
+            runCatching { gridState.scrollToItem(target, pendingAnchorOffset) }
+        }
+    }
+
+    fun settleTo(target: Int, persist: Boolean) {
+        val clamped = target.coerceIn(2, 12)
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            // Capture anchor photo from the CURRENT grouping before the
+            // regroup changes flat indices.
+            if (clamped != settledColumns) {
+                var flat = 0
+                val first = gridState.firstVisibleItemIndex
+                pendingAnchorOffset = gridState.firstVisibleItemScrollOffset
+                outer@ for ((label, groupItems) in grouped) {
+                    if (label.isNotEmpty()) {
+                        if (flat == first) {
+                            pendingAnchorId = groupItems.firstOrNull()?.id
+                            break@outer
+                        }
+                        flat++
+                    }
+                    if (first < flat + groupItems.size) {
+                        pendingAnchorId =
+                            groupItems.getOrNull(first - flat)?.id
+                        break@outer
+                    }
+                    flat += groupItems.size
+                }
+            }
+            // Snap-animate the continuous value; cell size follows frame
+            // by frame, full width throughout.
+            animate(
+                initialValue = columnsFloat,
+                targetValue = clamped.toFloat(),
+                animationSpec = tween(
+                    durationMillis = 200,
+                    easing = FastOutSlowInEasing,
+                ),
+            ) { value, _ -> columnsFloat = value }
+            columnsFloat = clamped.toFloat()
+            settledColumns = clamped
+            if (persist) prefs.updateColumns(clamped)
+        }
+    }
+
+    // External changes (Settings slider, sort-sheet +/-) animate the same
+    // smooth way. Guarded so our own persist at settle is a no-op.
+    LaunchedEffect(prefs.gridColumns) {
+        val target = prefs.gridColumns.coerceIn(2, 12)
+        if (!pinching && settleJob?.isActive != true && target != settledColumns) {
+            settleTo(target, persist = false)
+        }
+    }
+
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(settledColumns),
-        // Last row always clears the floating bottom nav (+ gesture inset).
+        columns = FractionalColumns(columnsFloat),
+        state = gridState,
         contentPadding = PaddingValues(bottom = bottomPadding + navBottom),
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.Space.GridGap),
-        // Modifier order matters: background + pinch detector sit OUTSIDE
-        // the graphicsLayer, so (a) the app background fills the unscaled
-        // bounds behind a shrunk grid (no transparent gaps) and (b) the
-        // detector measures finger distance in unscaled screen space —
-        // inside the layer, distances would shrink as scale grows and
-        // feed back into columnsFloat as oscillation.
         modifier = Modifier.fillMaxSize()
             .background(colors.background)
             .pointerInput(Unit) {
@@ -1071,28 +1150,11 @@ fun TimelineGrid(
                                 wasPinching = true
                                 pinching = true
                                 settleJob?.cancel()
-                                // Anchor at the pinch centroid so the photos
-                                // under the fingers stay put. Only re-anchor
-                                // at scale ~1; re-anchoring mid-settle would
-                                // translate the whole grid in one jump.
-                                val scaleNow =
-                                    settledColumns / columnsFloat.coerceIn(2f, 12f)
-                                if (abs(scaleNow - 1f) < 0.01f && size.width > 0 &&
-                                    size.height > 0
-                                ) {
-                                    val centroid =
-                                        (pressed[0].position + pressed[1].position) / 2f
-                                    pinchOrigin = TransformOrigin(
-                                        (centroid.x / size.width).coerceIn(0f, 1f),
-                                        (centroid.y / size.height).coerceIn(0f, 1f),
-                                    )
-                                }
                                 lastHapticColumn =
                                     columnsFloat.roundToInt().coerceIn(2, 12)
                             } else if (lastDistance > 0f && distance > 0f) {
                                 // Pinch out (distance grows) -> fewer, bigger
-                                // columns; pinch in -> more, smaller. Pure
-                                // float update: draw-phase scale only.
+                                // columns; pinch in -> more, smaller.
                                 columnsFloat = (columnsFloat * (lastDistance / distance))
                                     .coerceIn(2f, 12f)
                                 val nearest = columnsFloat.roundToInt().coerceIn(2, 12)
@@ -1107,8 +1169,6 @@ fun TimelineGrid(
                             lastDistance = distance
                             pressed.forEach { it.consume() }
                         } else if (wasPinching) {
-                            // Fingers lifted: settle once, regroup once,
-                            // persist once.
                             wasPinching = false
                             pinching = false
                             lastDistance = 0f
@@ -1119,15 +1179,6 @@ fun TimelineGrid(
                         }
                     }
                 }
-            }
-            .graphicsLayer {
-                // Continuous preview scale. At rest columnsFloat ==
-                // settledColumns, so scale is exactly 1.
-                val scale = settledColumns / columnsFloat.coerceIn(2f, 12f)
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = pinchOrigin
-                clip = true
             },
     ) {
         grouped.forEach { (label, groupItems) ->
@@ -1144,10 +1195,9 @@ fun TimelineGrid(
                     )
                 }
             }
-            // Stable keys, and deliberately NO animateItem(): placement
-            // animation across a column-count change is what overlapped
-            // cells in the old build. The settle scale already provides
-            // the motion; the single relayout lands cleanly.
+            // Stable keys, deliberately NO animateItem(): placement
+            // animation across a column-count change overlaps cells.
+            // Continuous cell size already provides the motion.
             items(groupItems, key = { it.id }) { item ->
                 MediaCell(
                     item = item,
